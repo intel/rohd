@@ -8,6 +8,7 @@
 // Author: Max Korbel <max.korbel@intel.com>
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/modules/conditionals/ssa.dart';
 import 'package:rohd/src/utilities/simcompare.dart';
 import 'package:test/test.dart';
 
@@ -500,6 +501,12 @@ void main() {
   test('ssa multi use model bad reuse', () {
     expect(() => SsaMultiUseModule(Logic(name: 'a', width: 8)),
         throwsA(isA<MappedSignalAlreadyAssignedException>()));
+  });
+
+  test('ssa logic cannot be cloned', () {
+    final original = Logic(name: 'a', width: 8);
+
+    expect(() => SsaLogic(original, 0).clone(), throwsUnimplementedError);
   });
 
   group('ssa_test_module', () {

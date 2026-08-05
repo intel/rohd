@@ -156,6 +156,10 @@ class IterableRemovableQueue<T> {
 
   /// Appends [other] to this without copying any elements and [clear]s [other].
   void takeAll(IterableRemovableQueue<T> other) {
+    if (identical(this, other)) {
+      return;
+    }
+
     if (other.isEmpty) {
       return;
     }

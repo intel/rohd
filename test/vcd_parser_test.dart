@@ -40,4 +40,24 @@ void main() {
       });
     }
   }
+
+  test('VCD parser handles final values and missing signals', () {
+    const vcdContents = r'''
+$var wire 1 ! a $end
+$dumpvars
+0!
+$end
+#5
+1!
+''';
+
+    expect(
+      VcdParser.confirmValue(vcdContents, 'a', 10, LogicValue.one),
+      isTrue,
+    );
+    expect(
+      () => VcdParser.confirmValue(vcdContents, 'missing', 0, LogicValue.zero),
+      throwsException,
+    );
+  });
 }

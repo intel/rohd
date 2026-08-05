@@ -231,6 +231,11 @@ void main() {
     await mod.build();
 
     expect(mod._fsm.stateWidth, 2);
+    expect(mod._fsm.states.map((state) => state.identifier), MyStates.values);
+    expect(
+        () => mod._fsm.states
+            .add(State(MyStates.state1, events: {}, actions: [])),
+        throwsUnsupportedError);
 
     expect(mod._fsm.stateIndexLookup.length, MyStates.values.length);
     expect(
@@ -266,14 +271,15 @@ void main() {
   });
 
   test('state index', () {
-    expect(
+    final fsm =
         FiniteStateMachine<MyStates>(Logic(), Logic(), MyStates.state1, [
-          State(MyStates.state4, events: {}, actions: []),
-          State(MyStates.state1, events: {}, actions: []),
-          State(MyStates.state3, events: {}, actions: []),
-          State(MyStates.state2, events: {}, actions: []),
-        ]).getStateIndex(MyStates.state2),
-        3);
+      State(MyStates.state4, events: {}, actions: []),
+      State(MyStates.state1, events: {}, actions: []),
+      State(MyStates.state3, events: {}, actions: []),
+    ]);
+
+    expect(fsm.getStateIndex(MyStates.state3), 2);
+    expect(fsm.getStateIndex(MyStates.state2), isNull);
   });
 
   test('single-state FSM uses a one-bit enum', () {

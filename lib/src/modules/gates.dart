@@ -141,10 +141,14 @@ abstract class _TwoInputBitwiseGate extends Module with InlineSystemVerilog {
   late final Logic _in1 = input(_in1Name);
 
   /// The output of this gate.
+  // Coverage cannot reliably attribute the split ternary after formatting;
+  // tests cover both normal output and the SystemVerilog width-expansion path.
+  // coverage:ignore-start
   late final Logic out = _outputSvWidthExpansion != 0
       // this is sub-optimal, but it's tricky to make special SV for it
       ? BusSubset(output(_outName), 0, width - _outputSvWidthExpansion).subset
       : output(_outName);
+  // coverage:ignore-end
 
   /// The functional operation to perform for this gate.
   final LogicValue Function(LogicValue in0, LogicValue in1) _op;

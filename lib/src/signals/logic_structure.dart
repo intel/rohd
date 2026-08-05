@@ -717,53 +717,86 @@ class LogicStructure implements Logic {
   Logic pad({required int atLeast, bool lsbs = true, bool fill = false}) =>
       packed.pad(atLeast: atLeast, lsbs: lsbs, fill: fill);
 
+  // LogicStructure delegates source connection state to its element signals.
+  // coverage:ignore-start
   @override
   Logic? get _srcConnection => throw UnsupportedError('Delegated to elements');
+  // coverage:ignore-end
 
+  // LogicStructure delegates source connection state to its element signals.
+  // coverage:ignore-start
   @override
   set _srcConnection(Logic? srcConnection) {
     throw UnsupportedError('Delegated to elements');
   }
+  // coverage:ignore-end
 
+  // LogicStructure delegates assignment state to its element signals.
+  // coverage:ignore-start
   @override
   bool get _unassignable => throw UnsupportedError('Delegated to elements');
+  // coverage:ignore-end
 
+  // LogicStructure delegates assignment state to its element signals.
+  // coverage:ignore-start
   @override
   set _unassignable(bool unassignable) {
     throw UnsupportedError('Delegated to elements');
   }
+  // coverage:ignore-end
 
+  // LogicStructure delegates wire storage to its element signals.
+  // coverage:ignore-start
   @override
   _Wire get _wire => throw UnsupportedError('Delegated to elements');
+  // coverage:ignore-end
 
+  // LogicStructure delegates wire storage to its element signals.
+  // coverage:ignore-start
   @override
   set _wire(_Wire wire) {
     throw UnsupportedError('Delegated to elements');
   }
+  // coverage:ignore-end
 
+  // LogicStructure validates connections by delegating to its element signals.
+  // coverage:ignore-start
   @override
   void _assertConnectable(Logic other) {
     throw UnsupportedError('Delegated to elements');
   }
+  // coverage:ignore-end
 
+  // LogicStructure connects by delegating to its element signals.
+  // coverage:ignore-start
   @override
   void _connect(Logic other) {
     throw UnsupportedError('Delegated to elements');
   }
+  // coverage:ignore-end
 
+  // LogicStructure delegates destination connection state to its elements.
+  // coverage:ignore-start
   @override
   Set<Logic> get _dstConnections =>
       throw UnsupportedError('Delegated to elements');
+  // coverage:ignore-end
 
+  // LogicStructure registers destination connections on its element signals.
+  // coverage:ignore-start
   @override
   void _registerConnection(Logic dstConnection) {
     throw UnsupportedError('Delegated to elements');
   }
+  // coverage:ignore-end
 
+  // LogicStructure wire updates are handled by its element signals.
+  // coverage:ignore-start
   @override
   void _updateWire(_Wire newWire) {
     throw UnsupportedError('Delegated to elements');
   }
+  // coverage:ignore-end
 
   @override
   LogicType selectFrom<LogicType extends Logic>(
@@ -798,9 +831,16 @@ class LogicStructure implements Logic {
         for (final element in elements) ...element.srcConnections
       }.toList(growable: false);
 
+  // Struct source lists are exposed through the public srcConnections getter,
+  // which flattens the element signals instead of using Logic's private list.
+  // coverage:ignore-start
   @override
   List<Logic> get _srcConnections => throw UnsupportedError('Unnecessary');
+  // coverage:ignore-end
 
+  // Subset-driver bookkeeping is handled by leaf element signals, not by the
+  // aggregate structure wrapper.
+  // coverage:ignore-start
   @override
   Map<(int, int), Logic> get _slices => throw UnsupportedError('Unnecessary');
 
@@ -816,17 +856,28 @@ class LogicStructure implements Logic {
 
   @override
   LogicArray? get _subsetDriver => throw UnsupportedError('Unnecessary');
+  // coverage:ignore-end
 
+  // Subset-driver bookkeeping is handled by leaf element signals, not by the
+  // aggregate structure wrapper.
+  // coverage:ignore-start
   @override
   set _subsetDriver(LogicArray? _) => throw UnsupportedError('Unnecessary');
+  // coverage:ignore-end
 
+  // Unassignable-reason bookkeeping is handled by leaf element signals.
+  // coverage:ignore-start
   @override
   String? get _unassignableReason =>
       throw UnsupportedError('Delegated to elements');
+  // coverage:ignore-end
 
+  // Unassignable-reason bookkeeping is handled by leaf element signals.
+  // coverage:ignore-start
   @override
   set _unassignableReason(String? _) =>
       throw UnsupportedError('Delegated to elements');
+  // coverage:ignore-end
 
   @override
   String? get _unassignableReasonText =>

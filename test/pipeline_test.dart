@@ -1,4 +1,4 @@
-// Copyright (C) 2021-2025 Intel Corporation
+// Copyright (C) 2021-2026 Intel Corporation
 // SPDX-License-Identifier: BSD-3-Clause
 //
 // pipeline_test.dart
@@ -42,6 +42,22 @@ class SimplePipelineModuleStages extends Module {
     for (var i = 0; i < pipeline.stageCount; i++) {
       addOutput('a$i', width: a.width) <= pipeline.get(a, i);
     }
+  }
+}
+
+class DefaultStageIndexPipelineModule extends Module {
+  DefaultStageIndexPipelineModule(Logic a)
+      : super(name: 'default_stage_index_pipeline_module') {
+    final clk = SimpleClockGenerator(10).clk;
+    a = addInput('a', a, width: a.width);
+    final b = addOutput('b', width: a.width);
+
+    final pipeline = Pipeline(clk, stages: [
+      (p) => [p.get(a) < p.get(a) + 1],
+      (p) => [p.get(a) < p.get(a) + 1],
+    ]);
+
+    b <= pipeline.get(a);
   }
 }
 
@@ -243,6 +259,18 @@ class PipelineWithMultiUseModule extends Module {
   }
 }
 
+class ZeroStagePipelineModule extends Module {
+  ZeroStagePipelineModule(Logic a) : super(name: 'zero_stage_pipeline_module') {
+    a = addInput('a', a, width: a.width);
+
+    final pipeline = Pipeline(SimpleClockGenerator(10).clk, signals: [
+      a,
+    ]);
+
+    addOutput('b', width: a.width) <= pipeline.get(a);
+  }
+}
+
 void main() {
   tearDown(() async {
     await Simulator.reset();
@@ -278,6 +306,21 @@ void main() {
         Vector({'a': 5}, {'a0': 6, 'a1': 6, 'a2': 6, 'a3': 5, 'b': 5}),
         Vector({'a': 6}, {'b': 6}),
       ];
+      await SimCompare.checkFunctionalVector(pipem, vectors);
+      SimCompare.checkIverilogVector(pipem, vectors);
+    });
+
+    test('default stage input and output paths', () async {
+      final pipem = DefaultStageIndexPipelineModule(Logic(width: 8));
+      await pipem.build();
+
+      final vectors = [
+        Vector({'a': 1}, {}),
+        Vector({'a': 2}, {}),
+        Vector({'a': 3}, {'b': 3}),
+        Vector({'a': 4}, {'b': 4}),
+      ];
+
       await SimCompare.checkFunctionalVector(pipem, vectors);
       SimCompare.checkIverilogVector(pipem, vectors);
     });
@@ -335,6 +378,48 @@ void main() {
                 (p) => [],
               ]).get(Logic()),
           throwsA(isA<PortDoesNotExistException>()));
+    });
+
+    test('pipeline validates stalls and exposes stage info', () {
+      final clk = Logic(name: 'clk');
+      final stalledSignal = Logic(name: 'stalledSignal');
+      final validPipeline = Pipeline(clk, stages: [
+        (p) => [],
+      ], stalls: [
+        stalledSignal,
+      ]);
+      expect(validPipeline, isA<Pipeline>());
+
+      expect(
+        () => Pipeline(Logic(), stages: [
+          (p) => [],
+        ], stalls: [
+          Logic(),
+          Logic(),
+        ]),
+        throwsA(isA<Exception>()),
+      );
+      expect(
+        () => Pipeline(Logic(), stages: [
+          (p) => [],
+        ], stalls: [
+          Logic(width: 2),
+        ]),
+        throwsA(isA<Exception>()),
+      );
+    });
+
+    test('zero stage pipeline passes through a default stage', () async {
+      final pipem = ZeroStagePipelineModule(Logic(width: 8));
+      await pipem.build();
+
+      final vectors = [
+        Vector({'a': 0x12}, {'b': 0x12}),
+        Vector({'a': 0xab}, {'b': 0xab}),
+      ];
+
+      await SimCompare.checkFunctionalVector(pipem, vectors);
+      SimCompare.checkIverilogVector(pipem, vectors);
     });
 
     test('empty pipeline', () async {

@@ -276,6 +276,180 @@ void main() {
         structure.value.withSet(3, update.value),
       );
     });
+
+    test('getRange and withSet preserve packed field ordering', () {
+      final structure = LogicStructure([
+        Logic(width: 2),
+        Logic(width: 3),
+      ]);
+      final initialValue = LogicValue.ofString('10110');
+      structure.put(initialValue);
+
+      expect(structure.getRange(1, 4).value, initialValue.getRange(1, 4));
+
+      final updated = structure.withSet(1, Const(0, width: 3));
+      expect(updated.value, LogicValue.ofString('10000'));
+      expect(structure.value, initialValue);
+    });
+
+    test('rejects mismatched packed assignment widths', () {
+      final structure = MyStruct();
+
+      expect(() => structure <= Const(0, width: structure.width + 1),
+          throwsA(isA<SignalWidthMismatchException>()));
+      expect(() => structure < Const(0, width: structure.width + 1),
+          throwsA(isA<SignalWidthMismatchException>()));
+    });
+
+    test('withSet rejects out-of-range updates', () {
+      final structure = MyStruct();
+
+      expect(() => structure.withSet(-1, Const(0)), throwsRangeError);
+      expect(
+          () => structure.withSet(structure.width, Const(0)), throwsRangeError);
+    });
+
+    test('assignSubset rejects too many elements', () {
+      final structure = MyStruct();
+
+      expect(
+          () => structure.assignSubset([
+                Logic(),
+                Logic(),
+                Logic(),
+              ]),
+          throwsA(isA<SignalWidthMismatchException>()));
+    });
+
+    test('makeUnassignable applies to every element', () {
+      final structure = MyStruct()..makeUnassignable(reason: 'test reason');
+
+      expect(() => structure.ready <= Logic(),
+          throwsA(isA<UnassignableException>()));
+      expect(() => structure.valid <= Logic(),
+          throwsA(isA<UnassignableException>()));
+    });
+
+    test('net properties inspect nested elements', () {
+      final allNets = LogicStructure([
+        LogicNet(name: 'netA'),
+        LogicNet(name: 'netB'),
+      ]);
+      final mixed = LogicStructure([
+        Logic(name: 'plain'),
+        LogicStructure([LogicNet(name: 'nestedNet')]),
+      ]);
+
+      expect(allNets.isNet, isTrue);
+      expect(allNets.hasNets, isTrue);
+      expect(mixed.isNet, isFalse);
+      expect(mixed.hasNets, isTrue);
+    });
+
+    test('source connection delegates aggregate element sources', () {
+      final driver = Logic(width: 2)..put(3);
+      final structure = MyStruct()..gets(driver);
+
+      expect(structure.srcConnection, isNull);
+      expect(structure.srcConnections.length, structure.elements.length);
+      expect(structure.srcConnections, everyElement(isA<Logic>()));
+    });
+
+    test('single-bit structure delegates bit and edge streams', () async {
+      final structure = LogicStructure([Logic()]);
+      final clk = SimpleClockGenerator(10).clk;
+      Simulator.setMaxSimTime(40);
+
+      final posedges = <LogicValueChanged>[];
+      final negedges = <LogicValueChanged>[];
+      structure.posedge.listen(posedges.add);
+      structure.negedge.listen(negedges.add);
+
+      var value = 0;
+      clk.posedge.listen((_) => structure.inject(value++ % 2));
+
+      unawaited(Simulator.run());
+      await structure.nextPosedge;
+      expect(structure.value, LogicValue.one);
+      await structure.nextNegedge;
+      expect(structure.value, LogicValue.zero);
+      expect(posedges, isNotEmpty);
+      expect(negedges, isNotEmpty);
+
+      await Simulator.endSimulation();
+    });
+
+    test('public helpers delegate through packed and elements', () async {
+      final structure = MyStruct()..put(2);
+      final renamed = structure.named('renamedStruct');
+
+      expect(renamed.name, 'renamedStruct');
+      expect(renamed.value, structure.value);
+      expect(structure[1].value.toBool(), isTrue);
+      expect(structure.slice(1, 0).value, structure.value);
+      expect(structure.slice(0, 1).value, structure.value.reversed);
+
+      final replacement = MyStruct()..assignSubset([Const(1), Const(0)]);
+      expect(replacement.value, LogicValue.ofString('01'));
+
+      expect(structure.incr(), isA<Conditional>());
+      expect(structure.decr(), isA<Conditional>());
+      expect(structure.divAssign(1), isA<Conditional>());
+      expect(structure.mulAssign(1), isA<Conditional>());
+      expect(structure.incr(s: (logic) => logic), isA<Conditional>());
+      expect(structure.decr(s: (logic) => logic), isA<Conditional>());
+      expect(structure.divAssign(1, s: (logic) => logic), isA<Conditional>());
+      expect(structure.mulAssign(1, s: (logic) => logic), isA<Conditional>());
+
+      final changed = structure.nextChanged;
+      final glitched = Completer<LogicValueChanged>();
+      structure.glitch.listen((args) {
+        if (!glitched.isCompleted) {
+          glitched.complete(args);
+        }
+      });
+      Simulator.registerAction(10, () => structure.put(1));
+      await Simulator.run();
+      expect(await changed, isA<LogicValueChanged>());
+      expect(await glitched.future, isA<LogicValueChanged>());
+    });
+
+    test('packed delegate operations produce expected values', () {
+      final structure = MyStruct()..put(2);
+      final choices = [Const(7, width: 4), Const(9, width: 4)];
+
+      expect((structure & Const(3, width: 2)).value.toInt(), 2);
+      expect((structure | Const(1, width: 2)).value.toInt(), 3);
+      expect((structure ^ Const(3, width: 2)).value.toInt(), 1);
+      expect((structure * 2).value.toInt(), 0);
+      expect((structure + 1).value.toInt(), 3);
+      expect((structure - 1).value.toInt(), 1);
+      expect((structure / 2).value.toInt(), 1);
+      expect((structure % 2).value.toInt(), 0);
+      expect(structure.pow(2).value.toInt(), 0);
+      expect((structure << 1).value.toInt(), 0);
+      expect((structure >> 1).value.toInt(), 3);
+      expect((structure >>> 1).value.toInt(), 1);
+      expect((structure > 1).value.toBool(), isTrue);
+      expect((structure >= 2).value.toBool(), isTrue);
+      expect(structure.gt(1).value.toBool(), isTrue);
+      expect(structure.gte(2).value.toBool(), isTrue);
+      expect(structure.lt(3).value.toBool(), isTrue);
+      expect(structure.lte(2).value.toBool(), isTrue);
+      expect(structure.eq(2).value.toBool(), isTrue);
+      expect(structure.neq(1).value.toBool(), isTrue);
+      expect(structure.and().value.toBool(), isFalse);
+      expect(structure.or().value.toBool(), isTrue);
+      expect(structure.xor().value.toBool(), isTrue);
+      expect(structure.isIn([1, 2]).value.toBool(), isTrue);
+      expect(structure.replicate(2).value.toInt(), 10);
+      expect(structure.reversed.value.toInt(), 1);
+      expect(structure.abs().value.toInt(), 2);
+      expect(structure.signExtend(4).value.toInt(), 0xe);
+      expect(structure.zeroExtend(4).value.toInt(), 2);
+      structure.put(1);
+      expect(structure.selectFrom(choices).value.toInt(), 9);
+    });
   });
 
   group('LogicStructures with modules', () {

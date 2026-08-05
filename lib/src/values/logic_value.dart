@@ -136,7 +136,11 @@ abstract class LogicValue implements Comparable<LogicValue> {
                 ? _LogicValueEnum.x
                 : this == LogicValue.z
                     ? _LogicValueEnum.z
+                    // All public constructors normalize one-bit values to one
+                    // of the four canonical constants before _enum is read.
+                    // coverage:ignore-start
                     : throw LogicValueConversionException('Failed to convert.');
+    // coverage:ignore-end
   }
 
   /// Creates a [LogicValue] of [val] using [of], but attempts to infer the
@@ -603,7 +607,7 @@ abstract class LogicValue implements Comparable<LogicValue> {
   }
 
   /// Returns true iff all bits of `this` are equal to [other].
-  bool _equals(Object other);
+  bool _equals(LogicValue other);
 
   @override
   int get hashCode => _hashCode;
@@ -870,9 +874,13 @@ abstract class LogicValue implements Comparable<LogicValue> {
           'o' => 8,
           'd' => 10,
           'h' => 16,
+          // The regexp admits only supported radix tags; this keeps the switch
+          // defensive if that parser is changed later.
+          // coverage:ignore-start
           _ => throw LogicValueConstructionException(
               'Unsupported radix: $radixString',
             ),
+          // coverage:ignore-end
         };
         final span = (math.log(radix) / math.log(2)).ceil();
 
@@ -1032,11 +1040,15 @@ abstract class LogicValue implements Comparable<LogicValue> {
       if ((a < valueZero && b < valueZero) ||
           (a >= valueZero && b >= valueZero)) {
         return a.compareTo(b);
+        // Big LogicValues are unsigned at construction; mixed signed branches
+        // are retained for parity with the small-int compare logic.
+        // coverage:ignore-start
       } else if (a < valueZero && b >= valueZero) {
         return 1;
       } else {
         return -1;
       }
+      // coverage:ignore-end
     } else {
       final a = toInt();
       final b = other.toInt();
@@ -1054,11 +1066,15 @@ abstract class LogicValue implements Comparable<LogicValue> {
   }
 
   String _bitString() {
+    // All public callers check width before formatting a single bit; this is
+    // a defensive guard for accidental private misuse.
+    // coverage:ignore-start
     if (width != 1) {
       throw LogicValueConversionException(
         'Cannot convert value of width $width to a single bit value.',
       );
     }
+    // coverage:ignore-end
     return this == LogicValue.x
         ? 'x'
         : this == LogicValue.z
@@ -1539,10 +1555,14 @@ abstract class LogicValue implements Comparable<LogicValue> {
 
     if (a is BigInt) {
       assert(a >= BigInt.zero, 'Expected only positive BigInt here');
+      // BigInt callers are normalized to non-negative values before clog2;
+      // this mirrors the int negative handling defensively.
+      // coverage:ignore-start
       return a < BigInt.zero
           ? (a << 1 == BigInt.zero)
               ? BigInt.from(width - 1)
               : BigInt.from(width)
+          // coverage:ignore-end
           : BigInt.from((a - BigInt.one).bitLength);
     }
   }

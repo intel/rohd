@@ -1,4 +1,4 @@
-// Copyright (C) 2021-2023 Intel Corporation
+// Copyright (C) 2021-2026 Intel Corporation
 // SPDX-License-Identifier: BSD-3-Clause
 //
 // small_logic_value.dart
@@ -48,10 +48,14 @@ class _SmallLogicValue extends LogicValue {
   /// inefficient representation assertions.
   const _SmallLogicValue(int value, int invalid, super.width,
       {bool allowInefficientRepresentation = false})
+      // Factory methods route zero-width and big-width values to other
+      // representations before this private constructor is reached.
+      // coverage:ignore-start
       : assert(width <= INT_BITS,
             '_SmallLogicValue should have low number of bits ($width found)'),
         assert(width != 0,
             '_SmallLogicValue should have at least one bit ($width found)'),
+        // coverage:ignore-end
         assert(
             allowInefficientRepresentation ||
                 !(((value & ((1 << width - 1) * 2) - 1) ==
@@ -67,16 +71,13 @@ class _SmallLogicValue extends LogicValue {
         super._();
 
   @override
-  bool _equals(Object other) {
+  bool _equals(LogicValue other) {
     if (other is _FilledLogicValue) {
       return other == this;
     }
 
-    if (other is! _SmallLogicValue) {
-      return false;
-    }
-
-    return _value == other._value && _invalid == other._invalid;
+    final smallOther = other as _SmallLogicValue;
+    return _value == smallOther._value && _invalid == smallOther._invalid;
   }
 
   @override

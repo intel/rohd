@@ -34,6 +34,54 @@ class FlexibleModule extends Module {
   FlexibleModule({super.name});
 }
 
+class WidthCheckedInputModule extends Module {
+  WidthCheckedInputModule(Logic source) {
+    addInput('data', source, width: 8);
+  }
+}
+
+class TypedPortModule extends Module {
+  TypedPortModule({required String mode}) {
+    switch (mode) {
+      case 'netInput':
+        addTypedInput('data', LogicNet(name: 'netData'));
+      case 'logicInOut':
+        addTypedInOut('data', Logic(name: 'logicData'));
+      case 'netOutput':
+        addTypedOutput('data', ({name = 'data'}) => LogicNet(name: name));
+      case 'badOutputName':
+        addTypedOutput<Logic>(
+          'data',
+          ({name = 'data'}) => Logic(name: 'wrongData'),
+        );
+      case 'constInputBadType':
+        addTypedInput<Const>('data', Const(1));
+      case 'constOutputAsLogic':
+        addTypedOutput<Logic>(
+          'data',
+          ({name = 'data'}) => Const(1, width: 2),
+        );
+      case 'structureInput':
+        addTypedInput('data', NamedLogicStructure());
+      case 'badStructureInputName':
+        addTypedInput('data', SimpleLogicStructure());
+      case 'constStructureInput':
+        addTypedInput('data', ConstLogicStructure());
+      case 'structureOutput':
+        addTypedOutput(
+          'data',
+          ({name = 'data'}) => NamedLogicStructure(name: name),
+        );
+      case 'structureInOut':
+        addTypedInOut('data', NetLogicStructure());
+      case 'badStructureInOutName':
+        addTypedInOut('data', BadNetLogicStructure());
+      default:
+        throw UnimplementedError(mode);
+    }
+  }
+}
+
 class SelfContainingHier extends Module {
   SelfContainingHier() : super(name: 'self_containing_hier') {
     final aDriver = Logic();
@@ -60,6 +108,35 @@ class MultipleLocation extends Module {
     final subB = sub2.addInput('b', b);
 
     subA & subB;
+  }
+}
+
+class DuplicateHierarchyModule extends Module {
+  final Module child = FlexibleModule(name: 'shared_child');
+
+  @override
+  Iterable<Module> get subModules => [child, child];
+}
+
+class StrangeParentModule extends Module {
+  int _parentReads = 0;
+
+  Logic get y => output('y');
+
+  @override
+  Module? get parent => _parentReads++ == 0 ? null : FlexibleModule();
+
+  StrangeParentModule(Logic a) : super(name: 'strange_parent') {
+    a = addInput('a', a);
+    addOutput('y') <= a;
+  }
+}
+
+class StrangeParentTopModule extends Module {
+  StrangeParentTopModule() : super(name: 'strange_parent_top') {
+    final a = addInput('a', Logic());
+
+    addOutput('y') <= StrangeParentModule(a).y;
   }
 }
 
@@ -115,6 +192,41 @@ class SimpleLogicStructure extends LogicStructure {
 
   @override
   SimpleLogicStructure clone({String? name}) => SimpleLogicStructure();
+}
+
+class NamedLogicStructure extends LogicStructure {
+  NamedLogicStructure({super.name = 'named_logic_structure'})
+      : super([Logic(name: 'a'), Logic(name: 'b')]);
+
+  @override
+  NamedLogicStructure clone({String? name}) =>
+      NamedLogicStructure(name: name ?? this.name);
+}
+
+class ConstLogicStructure extends LogicStructure {
+  ConstLogicStructure({super.name = 'const_logic_structure'})
+      : super([Const(1)]);
+
+  @override
+  ConstLogicStructure clone({String? name}) =>
+      ConstLogicStructure(name: name ?? this.name);
+}
+
+class NetLogicStructure extends LogicStructure {
+  NetLogicStructure({super.name = 'net_logic_structure'})
+      : super([LogicNet(name: 'a'), LogicNet(name: 'b')]);
+
+  @override
+  NetLogicStructure clone({String? name}) =>
+      NetLogicStructure(name: name ?? this.name);
+}
+
+class BadNetLogicStructure extends LogicStructure {
+  BadNetLogicStructure({super.name = 'bad_net_logic_structure'})
+      : super([LogicNet(name: 'a'), LogicNet(name: 'b')]);
+
+  @override
+  BadNetLogicStructure clone({String? name}) => BadNetLogicStructure();
 }
 
 class StructWithOutputAsElementMod extends Module {
@@ -274,13 +386,241 @@ void main() {
       final mod = ModuleWithMaybePorts();
       expect(mod.io, null);
     });
+
+    test('direct missing port access throws descriptive exceptions', () {
+      final mod = ModuleWithMaybePorts();
+
+      expect(() => mod.input('missing'),
+          throwsA(isA<PortDoesNotExistException>()));
+      expect(() => mod.output('missing'),
+          throwsA(isA<PortDoesNotExistException>()));
+      expect(() => mod.inOut('missing'),
+          throwsA(isA<PortDoesNotExistException>()));
+      expect(() => mod.inputSource('missing'),
+          throwsA(isA<PortDoesNotExistException>()));
+      expect(() => mod.inOutSource('missing'),
+          throwsA(isA<PortDoesNotExistException>()));
+    });
   });
 
   group('port sources', () {
+    test('unbuilt module access reports missing build context', () {
+      final mod = FlexibleModule(name: 'unbuilt');
+
+      expect(
+        () => mod.uniqueInstanceName,
+        throwsA(
+          isA<ModuleNotBuiltException>().having(
+            (exception) => exception.message,
+            'message',
+            contains('Module must be built to access uniquified name.'),
+          ),
+        ),
+      );
+      expect(
+        mod.hierarchy,
+        throwsA(
+          isA<ModuleNotBuiltException>().having(
+            (exception) => exception.message,
+            'message',
+            contains('Module must be built before accessing hierarchy.'),
+          ),
+        ),
+      );
+    });
+
+    test('generateSynth rejects unbuilt modules', () {
+      final mod = FlexibleModule(name: 'unbuilt');
+
+      expect(
+        mod.dumpSystemVerilog,
+        throwsA(
+          isA<ModuleNotBuiltException>().having(
+            (exception) => exception.message,
+            'message',
+            contains('has not yet built! Must call build() first.'),
+          ),
+        ),
+      );
+    });
+
+    test('module build cannot run twice', () async {
+      final mod = FlexibleModule(name: 'built_once');
+
+      await mod.build();
+
+      expect(mod.build, throwsA(isA<Exception>()));
+    });
+
+    test('input registration rejects a source with the wrong declared width',
+        () {
+      expect(
+        () => WidthCheckedInputModule(Logic(name: 'narrow', width: 4)),
+        throwsA(
+          isA<PortWidthMismatchException>().having(
+            (exception) => exception.message,
+            'message',
+            'Port narrow has the wrong width. Expected 8 but found 4. ',
+          ),
+        ),
+      );
+    });
+
+    test('typed input rejects nets', () {
+      expect(
+        () => TypedPortModule(mode: 'netInput'),
+        throwsA(
+          isA<PortTypeException>().having(
+            (exception) => exception.message,
+            'message',
+            contains('Typed inputs cannot have nets in them.'),
+          ),
+        ),
+      );
+    });
+
+    test('typed inout rejects non-nets', () {
+      expect(
+        () => TypedPortModule(mode: 'logicInOut'),
+        throwsA(
+          isA<PortTypeException>().having(
+            (exception) => exception.message,
+            'message',
+            contains('Typed inOuts must be nets.'),
+          ),
+        ),
+      );
+    });
+
+    test('typed output rejects nets', () {
+      expect(
+        () => TypedPortModule(mode: 'netOutput'),
+        throwsA(
+          isA<PortTypeException>().having(
+            (exception) => exception.message,
+            'message',
+            contains('Typed outputs cannot have nets in them.'),
+          ),
+        ),
+      );
+    });
+
+    test('typed output rejects generators that ignore the port name', () {
+      expect(
+        () => TypedPortModule(mode: 'badOutputName'),
+        throwsA(
+          isA<PortTypeException>().having(
+            (exception) => exception.message,
+            'message',
+            allOf(
+              contains('Port data has an incompatible type.'),
+              contains('failed to update the signal name'),
+            ),
+          ),
+        ),
+      );
+    });
+
+    test('typed input rejects Const when Const is the requested type', () {
+      expect(
+        () => TypedPortModule(mode: 'constInputBadType'),
+        throwsA(
+          isA<PortTypeException>().having(
+            (exception) => exception.message,
+            'message',
+            contains('Cannot use `Const`'),
+          ),
+        ),
+      );
+    });
+
+    test('typed output converts Consts through Logic', () {
+      final mod = TypedPortModule(mode: 'constOutputAsLogic');
+
+      expect(mod.output('data'), isA<Logic>());
+      expect(mod.output('data'), isNot(isA<Const>()));
+      expect(mod.output('data').name, 'data');
+      expect(mod.output('data').width, 2);
+    });
+
+    test('typed structure ports validate names and consts', () {
+      final inputMod = TypedPortModule(mode: 'structureInput');
+      final outputMod = TypedPortModule(mode: 'structureOutput');
+      final inOutMod = TypedPortModule(mode: 'structureInOut');
+
+      expect(inputMod.input('data'), isA<NamedLogicStructure>());
+      expect(outputMod.output('data'), isA<NamedLogicStructure>());
+      expect(inOutMod.inOut('data'), isA<NetLogicStructure>());
+
+      expect(
+        () => TypedPortModule(mode: 'badStructureInputName'),
+        throwsA(isA<PortTypeException>()),
+      );
+      expect(
+        () => TypedPortModule(mode: 'badStructureInOutName'),
+        throwsA(isA<PortTypeException>()),
+      );
+      expect(
+        () => TypedPortModule(mode: 'constStructureInput'),
+        throwsA(
+          isA<PortTypeException>().having(
+            (exception) => exception.message,
+            'message',
+            contains('Cannot use `Const`'),
+          ),
+        ),
+      );
+    });
+
     test('input port source', () {
       final src = Logic();
       final mod = FlexibleModule()..addInput('a', src);
       expect(mod.inputSource('a'), src);
+    });
+
+    test('duplicate port names are rejected across directions', () {
+      final mod = FlexibleModule()..addInput('a', Logic());
+
+      expect(() => mod.addOutput('a'),
+          throwsA(isA<UnavailableReservedNameException>()));
+      expect(() => mod.addInOut('a', LogicNet()),
+          throwsA(isA<UnavailableReservedNameException>()));
+    });
+
+    test('typed input accepts logic and consts through Logic', () {
+      final src = Logic(name: 'src', width: 4);
+      final mod = FlexibleModule();
+
+      final logicPort = mod.addTypedInput<Logic>('logicData', src);
+      final constPort = mod.addTypedInput<Logic>(
+        'constData',
+        Const(3, width: 2),
+      );
+
+      expect(logicPort.name, 'logicData');
+      expect(logicPort.parentModule, mod);
+      expect(mod.inputSource('logicData'), src);
+      expect(constPort.name, 'constData');
+      expect(constPort.parentModule, mod);
+      expect(constPort.value, LogicValue.ofInt(3, 2));
+    });
+
+    test('typed inout accepts nets', () {
+      final src = LogicNet(name: 'src', width: 4);
+      final mod = FlexibleModule();
+
+      final port = mod.addTypedInOut<LogicNet>('data', src);
+
+      expect(port.name, 'data');
+      expect(port.parentModule, mod);
+      expect(mod.inOutSource('data'), src);
+    });
+
+    test('inout registration rejects wrong declared width', () {
+      expect(
+        () => FlexibleModule().addInOut('io', LogicNet(width: 4), width: 8),
+        throwsA(isA<PortWidthMismatchException>()),
+      );
     });
 
     test('inout port source', () {
@@ -387,6 +727,27 @@ void main() {
       expect(mod.build, throwsA(isA<PortRulesViolationException>()));
     });
 
+    test('duplicate hierarchy location is rejected', () async {
+      final mod = DuplicateHierarchyModule();
+
+      expect(mod.build, throwsA(isA<InvalidHierarchyException>()));
+    });
+
+    test('module adoption fails if parent changes during tracing', () async {
+      final mod = StrangeParentTopModule();
+
+      expect(
+        mod.build,
+        throwsA(
+          isA<Exception>().having(
+            (exception) => exception.toString(),
+            'message',
+            contains('already has a parent'),
+          ),
+        ),
+      );
+    });
+
     test('correct description of path', () async {
       final mod = MissingInputRegistrationTopModule(Logic());
 
@@ -413,5 +774,16 @@ void main() {
     await top.build();
 
     expect(sub.hierarchicalName, 'top.mid.sub');
+    expect(top.hierarchyString(), contains('> "top"'));
+    expect(top.hierarchyString(), contains('> "mid"'));
+    expect(top.hierarchyString(), contains('> "sub"'));
+  });
+
+  test('module toString includes registered port directions', () {
+    final mod = ModuleWithMaybePorts(addIn: true, addOut: true, addIo: true);
+
+    expect(mod.toString(), contains('(i)'));
+    expect(mod.toString(), contains('=> (o)'));
+    expect(mod.toString(), contains('; (io)'));
   });
 }

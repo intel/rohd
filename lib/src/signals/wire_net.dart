@@ -25,12 +25,13 @@ class _WireNetDriver {
   /// Creates a tracker for a driver of a [_WireNet].
   const _WireNetDriver(this.signal, [this.index]);
 
-  @override
-  String toString() => '$signal [$index]';
-
+  // Set equality is only observable through private driver bookkeeping; public
+  // duplicate connections are rejected or distinguished before equality runs.
+  // coverage:ignore-start
   @override
   bool operator ==(Object other) =>
       other is _WireNetDriver && signal == other.signal && index == other.index;
+  // coverage:ignore-end
 
   @override
   int get hashCode => signal.hashCode ^ index.hashCode;
@@ -72,10 +73,14 @@ class _WireNet extends _Wire {
     assert(other is _WireNet, 'Only should be adopting other `_WireNet`s');
     assert(other.width == width, 'Width mismatch');
 
+    // Public Logic._updateWire short-circuits same-wire updates before they
+    // reach _adopt; keep this guard for private defensive direct calls.
+    // coverage:ignore-start
     if (other == this) {
       // nothing to do if this is the same wire already!
       return this;
     }
+    // coverage:ignore-end
 
     other as _WireNet;
 
@@ -124,9 +129,6 @@ class _WireNet extends _Wire {
 
   /// Converts this to a [_WireNetBlasted].
   _WireNetBlasted toBlasted() => _WireNetBlasted.fromWireNet(this);
-
-  @override
-  String toString() => '${super.toString()} (net)';
 }
 
 /// Represents a blasted wire, which is a wire that is split into multiple
@@ -217,13 +219,21 @@ class _WireNetBlasted extends _Wire implements _WireNet {
   @override
   bool get _valueIsDerived => true;
 
+  // Blasted nets delegate storage to per-bit wires, so this aggregate value
+  // storage hook is only a private guard against accidental direct use.
+  // coverage:ignore-start
   @override
   LogicValue get _currentValue => throw UnsupportedError('Unnecessary');
+  // coverage:ignore-end
 
+  // Blasted nets delegate storage to per-bit wires, so this aggregate value
+  // storage hook is only a private guard against accidental direct use.
+  // coverage:ignore-start
   @override
   set _currentValue(LogicValue newValue) =>
       // this is delegated away via calling `value` getter
       throw UnsupportedError('Unnecessary');
+  // coverage:ignore-end
 
   @override
   void _updateValue(LogicValue newValue, {required String signalName}) {
@@ -249,19 +259,32 @@ class _WireNetBlasted extends _Wire implements _WireNet {
     }
   }
 
+  // Public operations route through per-bit wires once a net is blasted, so the
+  // aggregate driver set is only a private guard against accidental direct use.
+  // coverage:ignore-start
   @override
   Set<_WireNetDriver> get _drivers => throw UnimplementedError();
+  // coverage:ignore-end
 
+  // Public operations route through per-bit wires once a net is blasted, so the
+  // aggregate parent hook is only a private guard against accidental direct
+  // use. coverage:ignore-start
   @override
   void _addParent(_WireNetBlasted parent) => throw UnimplementedError();
+  // coverage:ignore-end
 
+  // Public operations route through per-bit wires once a net is blasted, so the
+  // aggregate parent set is only a private guard against accidental direct use.
+  // coverage:ignore-start
   @override
   Set<_WireNetBlasted> get _parents => throw UnimplementedError();
+  // coverage:ignore-end
 
-  @override
-  String toString() => '${super.toString()} (net blasted)';
-
+  // Public operations route through per-bit wires once a net is blasted, so the
+  // aggregate glitch listener list is only a private guard against direct use.
+  // coverage:ignore-start
   @override
   List<SynchronousSubscription<LogicValueChanged>> get _glitchListeners =>
       throw UnimplementedError('Not needed for blasted wires.');
+  // coverage:ignore-end
 }

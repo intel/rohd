@@ -127,10 +127,16 @@ void main() {
       actionCount++;
     }
 
+    void differentAction() {}
+
+    expect(Simulator.cancelAction(100, incrementCount), isFalse);
+
     Simulator.registerAction(
         50, () => Simulator.cancelAction(100, incrementCount));
     Simulator.registerAction(100, incrementCount);
     Simulator.registerAction(200, incrementCount);
+
+    expect(Simulator.cancelAction(100, differentAction), isFalse);
 
     await Simulator.run();
     expect(actionCount, equals(1));
@@ -454,6 +460,12 @@ void main() {
 
     expect(injectedActionTaken, isTrue);
     expect(endOfTickActionTaken, isTrue);
+  });
+
+  test('run rejects after simulation has ended', () async {
+    await Simulator.run();
+
+    expect(Simulator.run, throwsA(isA<Exception>()));
   });
 
   test('end of tick makes a re-tick if it was missed', () async {

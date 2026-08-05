@@ -68,6 +68,14 @@ class _ValueChangeRecordingService extends WaveformService {
   }
 }
 
+class _LargeWaveModule extends Module {
+  _LargeWaveModule() {
+    for (var index = 0; index < 5000; index++) {
+      addOutput('out_$index') <= Const(index.isEven ? 0 : 1);
+    }
+  }
+}
+
 class _LiveFstQueryWaveformService extends WaveformService {
   Map<String, List<(int, String)>>? liveValuesAtWindowEntry;
 
@@ -143,6 +151,26 @@ void main() {
     await Simulator.reset();
     ModuleServices.instance.reset();
     WaveformDataService.instance.clear();
+  });
+
+  test('rejects unbuilt module', () {
+    expect(() => WaveformService(_SimpleWaveModule(Logic())),
+        throwsA(isA<ModuleNotBuiltException>()));
+  });
+
+  test('flushes large buffered dumps', () async {
+    final module = _LargeWaveModule();
+    await module.build();
+    const dumpName = 'largeBufferedDump';
+    addTearDown(() {
+      final file = File(temporaryDumpPath(dumpName));
+      if (file.existsSync()) {
+        file.deleteSync();
+      }
+    });
+    createTemporaryDump(module, dumpName);
+    await Simulator.run();
+    expect(File(temporaryDumpPath(dumpName)).lengthSync(), greaterThan(100000));
   });
 
   test('registers with ModuleServices by default', () async {

@@ -14,7 +14,11 @@
 ### WARNING ###
 # The "x" option outputs all script commands. This allows you to track
 # the progress of the execution, but MAY REVEAL ANY SECRETS PASSED TO THE SCRIPT!
-set -euxo pipefail
+set -euo pipefail
+
+if [ "${COVERAGE_TRACE:-false}" = true ]; then
+    set -x
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOOL_PACKAGE_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -26,12 +30,30 @@ fi
 
 #=============#
 
+if [ ! -f "pubspec.yaml" ]; then
+    echo "Error: generate_coverage.sh must be run from a Dart package directory containing pubspec.yaml."
+    exit 1
+fi
+
+PACKAGE_NAME=$(awk '/^name:[[:space:]]*/ { print $2; exit }' pubspec.yaml)
+if [ -z "$PACKAGE_NAME" ]; then
+    echo "Error: Could not determine package name from pubspec.yaml."
+    exit 1
+fi
+
+COVERAGE_SCOPE_OUTPUT=${COVERAGE_SCOPE_OUTPUT:-$PACKAGE_NAME}
+
 # Parse arguments
 GENERATE_SVG=false
+GENERATE_FUNCTION_COVERAGE=false
 for arg in "$@"; do
     case $arg in
         --generate-svg)
             GENERATE_SVG=true
+            shift
+            ;;
+        --function-coverage)
+            GENERATE_FUNCTION_COVERAGE=true
             shift
             ;;
         *)
@@ -39,17 +61,143 @@ for arg in "$@"; do
     esac
 done
 
+handle_coverage_exit() {
+    local exit_code=$1
+    if [ "$exit_code" -ge 128 ]; then
+        local signal_number=$((exit_code - 128))
+        local signal_name
+        signal_name=$(kill -l "$signal_number" 2>/dev/null || echo "UNKNOWN")
+        echo "Coverage command ended due to signal $signal_number ($signal_name); stopping before formatting partial coverage data."
+        exit "$exit_code"
+    fi
+
+    if [ "$exit_code" -ne 0 ]; then
+        echo "Coverage command failed with exit code $exit_code; stopping before formatting partial coverage data."
+        exit "$exit_code"
+    fi
+}
+
+run_coverage_command() {
+    set +e
+    "$@"
+    local exit_code=$?
+    set -e
+
+    handle_coverage_exit "$exit_code"
+}
+
+wait_for_function_shard() {
+    set +e
+    wait -n
+    local exit_code=$?
+    set -e
+
+    if [ "$exit_code" -ne 0 ] && [ "${#FUNCTION_COVERAGE_PIDS[@]}" -gt 0 ]; then
+        kill "${FUNCTION_COVERAGE_PIDS[@]}" 2>/dev/null || true
+    fi
+
+    handle_coverage_exit "$exit_code"
+}
+
+run_function_coverage() {
+    local shard_size=${FUNCTION_COVERAGE_SHARD_SIZE:-10}
+    local jobs=${FUNCTION_COVERAGE_JOBS:-3}
+
+    if ! [[ "$shard_size" =~ ^[1-9][0-9]*$ ]]; then
+        echo "Error: FUNCTION_COVERAGE_SHARD_SIZE must be a positive integer."
+        exit 1
+    fi
+
+    if ! [[ "$jobs" =~ ^[1-9][0-9]*$ ]]; then
+        echo "Error: FUNCTION_COVERAGE_JOBS must be a positive integer."
+        exit 1
+    fi
+
+    mapfile -t test_files < <(find test -name '*_test.dart' ! -name 'benchmark_test.dart' | sort)
+    local test_count=${#test_files[@]}
+    local shard_index=0
+    local running_jobs=0
+    FUNCTION_COVERAGE_PIDS=()
+
+    echo "Running function coverage with shard size $shard_size and up to $jobs parallel jobs."
+
+    for ((start = 0; start < test_count; start += shard_size)); do
+        local shard_dir
+        shard_dir=$(printf 'coverage/function_shards/shard_%03d' "$shard_index")
+        mkdir -p "$shard_dir"
+
+        local shard_log="$shard_dir/output.log"
+        local shard_files=("${test_files[@]:start:shard_size}")
+        printf '%s\n' "${shard_files[@]}" > "$shard_dir/tests.txt"
+
+        echo "Starting function coverage shard $((shard_index + 1)) with ${#shard_files[@]} test files. Log: $shard_log"
+        dart run coverage:test_with_coverage \
+            --out="$shard_dir" \
+            --function-coverage \
+            --branch-coverage \
+            --scope-output="$COVERAGE_SCOPE_OUTPUT" \
+            -- \
+            --exclude-tags=benchmark \
+            --reporter compact \
+            --timeout none \
+            "${shard_files[@]}" > "$shard_log" 2>&1 &
+        FUNCTION_COVERAGE_PIDS+=("$!")
+
+        running_jobs=$((running_jobs + 1))
+        if [ "$running_jobs" -ge "$jobs" ]; then
+            wait_for_function_shard
+            running_jobs=$((running_jobs - 1))
+        fi
+
+        shard_index=$((shard_index + 1))
+    done
+
+    while [ "$running_jobs" -gt 0 ]; do
+        wait_for_function_shard
+        running_jobs=$((running_jobs - 1))
+    done
+}
+
 # Remove old coverage data
 rm -rf coverage
 
 if [ "${IS_FLUTTER_PACKAGE}" = true ]; then
-    # Flutter writes LCOV directly, unlike `dart test --coverage` which writes
-    # VM coverage JSON that must be converted with coverage:format_coverage.
-    flutter test --coverage --coverage-path=coverage/lcov.info
+    if [ "$GENERATE_FUNCTION_COVERAGE" = true ]; then
+        echo "Error: function coverage is not supported for Flutter packages."
+        exit 1
+    fi
+    run_coverage_command flutter test --coverage --coverage-path=coverage/lcov.info
+elif [ "$GENERATE_FUNCTION_COVERAGE" = true ]; then
+    echo "Generating line, branch, and function coverage."
+    run_function_coverage
+    SUPPLEMENTAL_COVERAGE_DIR="coverage/supplemental"
 else
-    # Benchmarks are smoke-tested separately and can take too long under
-    # coverage instrumentation.
-    dart test --coverage=coverage --exclude-tags benchmark || true
+    echo "Generating line and branch coverage. Pass --function-coverage to include function coverage."
+    run_coverage_command \
+        dart test \
+        --exclude-tags=benchmark \
+        --coverage=coverage \
+        --branch-coverage \
+        --reporter compact \
+        --timeout none
+    SUPPLEMENTAL_COVERAGE_DIR="coverage"
+fi
+
+# Add root-package environment-specific coverage that the default host VM run
+# cannot hit.  Sub-packages do not necessarily have these tests.
+if [ "${IS_FLUTTER_PACKAGE}" != true ] && [ -f "test/config_test.dart" ]; then
+    run_coverage_command dart -Ddart.library.js_util=true run test test/config_test.dart \
+        --exclude-tags=benchmark \
+        --coverage="$SUPPLEMENTAL_COVERAGE_DIR/js" \
+        --branch-coverage \
+        --reporter compact
+fi
+if [ "${IS_FLUTTER_PACKAGE}" != true ] && [ -f "test/timestamper_test.dart" ]; then
+    run_coverage_command env TZ=UTC dart test test/timestamper_test.dart \
+        --exclude-tags=benchmark \
+        --coverage="$SUPPLEMENTAL_COVERAGE_DIR/utc" \
+        --branch-coverage \
+        --reporter compact
 fi
 
 # Check if coverage was generated
@@ -58,12 +206,23 @@ if [ ! -d "coverage" ]; then
     exit 1
 fi
 
+if [ -f "coverage/coverage.json" ] && [ ! -s "coverage/coverage.json" ]; then
+    echo "Error: coverage/coverage.json is empty; coverage collection may have been interrupted."
+    exit 1
+fi
+
+EMPTY_COVERAGE_JSON=$(find coverage -name '*.json' -type f -empty -print -quit)
+if [ -n "$EMPTY_COVERAGE_JSON" ]; then
+    echo "Error: $EMPTY_COVERAGE_JSON is empty; coverage collection may have been interrupted."
+    exit 1
+fi
+
 if [ "${IS_FLUTTER_PACKAGE}" != true ]; then
-    # Format to LCOV
     (
         cd "${TOOL_PACKAGE_DIR}"
         dart run coverage:format_coverage \
             --lcov \
+            --check-ignore \
             --in="${TARGET_DIR}/coverage" \
             --out="${TARGET_DIR}/coverage/lcov.info" \
             --package="${TARGET_DIR}" \
@@ -71,28 +230,9 @@ if [ "${IS_FLUTTER_PACKAGE}" != true ]; then
     )
 fi
 
-# package:coverage may emit BRDA records without BRF/BRH totals, and some
-# coverage producers do not emit branch records at all. When BRDA is present,
-# calculate the branch rate directly. Otherwise, keep reporting line coverage.
-BRANCH_SUMMARY=$(awk -F'[:,]' '
-    /^BRDA:/ {
-        found++
-        if ($5 ~ /^[1-9][0-9]*$/) {
-            hit++
-        }
-    }
-    END {
-        if (found == 0) {
-            print "none"
-            exit 0
-        }
-        printf "%.1f%% (%d of %d branches)", 100 * hit / found, hit, found
-    }
-' coverage/lcov.info)
-if [ "$BRANCH_SUMMARY" = "none" ]; then
-    echo "Warning: no branch coverage data found in coverage/lcov.info; continuing with line coverage only."
-else
-    echo "Branch coverage: $BRANCH_SUMMARY"
+if [ "$GENERATE_FUNCTION_COVERAGE" = true ] && ! grep -q '^FN:' coverage/lcov.info; then
+    echo "Error: function coverage was requested, but coverage/lcov.info contains no function records."
+    exit 1
 fi
 
 # Install lcov if needed
@@ -103,15 +243,26 @@ if ! command -v lcov &> /dev/null; then
     fi
 fi
 
-# Generate HTML line coverage report
-genhtml -o coverage/html coverage/lcov.info
+# Generate HTML report
+genhtml -o coverage/html coverage/lcov.info --branch-coverage --function-coverage
 printf '\n%s\n\n' "Open coverage/html/index.html to review code coverage results."
 
 # Extract coverage percentage
 if command -v lcov &> /dev/null; then
-    SUMMARY=$(lcov --summary coverage/lcov.info 2>&1 | grep -E "lines\.*:")
-    PERCENT=$(echo "$SUMMARY" | grep -oP '\d+\.\d+' | head -1)
+    SUMMARY=$(lcov --summary coverage/lcov.info 2>&1)
+    LINE_SUMMARY=$(echo "$SUMMARY" | grep -E "lines\.*:")
+    FUNCTION_SUMMARY=$(echo "$SUMMARY" | grep -E "functions\.*:" || true)
+    PERCENT=$(echo "$LINE_SUMMARY" | grep -oP '\d+\.\d+' | head -1)
     echo "Coverage: ${PERCENT}%"
+    if [ -n "$FUNCTION_SUMMARY" ]; then
+        echo "Function coverage: $(echo "$FUNCTION_SUMMARY" | grep -oP '\d+\.\d+' | head -1)%"
+    fi
+    BRANCH_TOTAL=$(grep -c '^BRDA:' coverage/lcov.info || true)
+    if [ "$BRANCH_TOTAL" -gt 0 ]; then
+        BRANCH_HIT=$(awk -F, '/^BRDA:/ && $4 != "-" && $4 != "0" { covered++ } END { print covered + 0 }' coverage/lcov.info)
+        BRANCH_PERCENT=$(awk "BEGIN { printf \"%.1f\", 100 * $BRANCH_HIT / $BRANCH_TOTAL }")
+        echo "Branch coverage: ${BRANCH_PERCENT}% (${BRANCH_HIT} of ${BRANCH_TOTAL} branches)"
+    fi
 else
     PERCENT="Generation Failed"
     echo "Coverage generation failed"

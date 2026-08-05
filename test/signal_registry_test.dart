@@ -78,6 +78,7 @@ void main() {
       await mod.build();
 
       expect(mod.namer.signalNameOfBest([mod.input('en')]), equals('en'));
+      expect(mod.namer.signalNameOf(mod.input('en')), equals('en'));
       expect(mod.namer.signalNameOfBest([mod.input('reset')]), equals('reset'));
       expect(mod.namer.signalNameOfBest([mod.output('val')]), equals('val'));
     });

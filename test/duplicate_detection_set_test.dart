@@ -45,4 +45,29 @@ void main() {
       }, throwsException);
     });
   });
+
+  test('supports standard set lookup and exposes duplicates read-only', () {
+    final set = DuplicateDetectionSet<int>()..addAll([1, 2, 1]);
+
+    expect(set.length, 2);
+    expect(set.contains(2), isTrue);
+    expect(set.contains(3), isFalse);
+    expect(set, unorderedEquals({1, 2}));
+    expect(set.lookup(2), 2);
+    expect(set.lookup(3), isNull);
+    expect(set.toSet(), {1, 2});
+    expect(set.remove(3), isFalse);
+    expect(() => set.duplicates.add(4), throwsUnsupportedError);
+  });
+
+  test('toSet returns a copy that cannot corrupt duplicate tracking', () {
+    final set = DuplicateDetectionSet<int>()..addAll([1, 2, 1]);
+
+    final copy = set.toSet()..remove(1);
+
+    expect(copy, {2});
+    expect(set, unorderedEquals({1, 2}));
+    expect(set.duplicates, {1});
+    expect(() => set.remove(1), throwsException);
+  });
 }

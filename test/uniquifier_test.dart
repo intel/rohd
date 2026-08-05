@@ -1,4 +1,4 @@
-// Copyright (C) 2023-2024 Intel Corporation
+// Copyright (C) 2023-2026 Intel Corporation
 // SPDX-License-Identifier: BSD-3-Clause
 //
 // uniquifier_test.dart
@@ -12,6 +12,15 @@ import 'package:rohd/src/utilities/uniquifier.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('reserved names must be provided and non-empty', () {
+    final uniq = Uniquifier();
+
+    expect(() => uniq.getUniqueName(reserved: true),
+        throwsA(isA<NullReservedNameException>()));
+    expect(() => uniq.getUniqueName(initialName: '', reserved: true),
+        throwsA(isA<EmptyReservedNameException>()));
+  });
+
   test('Using same reserved name twice throws', () {
     final uniq = Uniquifier(reservedNames: {'apple'})
       ..getUniqueName(initialName: 'apple', reserved: true);

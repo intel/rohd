@@ -72,5 +72,5 @@ class DuplicateDetectionSet<T> extends SetBase<T> {
   }
 
   @override
-  Set<T> toSet() => _set;
+  Set<T> toSet() => _set.toSet();
 }

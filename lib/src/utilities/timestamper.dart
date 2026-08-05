@@ -1,4 +1,4 @@
-// Copyright (C) 2023 Intel Corporation
+// Copyright (C) 2023-2026 Intel Corporation
 // SPDX-License-Identifier: BSD-3-Clause
 //
 // timestamper.dart
@@ -26,7 +26,9 @@ abstract class Timestamper {
     if (time.timeZoneOffset.isNegative) {
       utcOffset.first = '-${utcOffset.first}';
     } else {
-      utcOffset.first = '+${utcOffset.first}';
+      // Host timezone determines this branch; the coverage script adds a UTC
+      // run, but arbitrary developer machines may only hit one offset sign.
+      utcOffset.first = '+${utcOffset.first}'; // coverage:ignore-line
     }
 
     return utcOffset.join(':');

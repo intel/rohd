@@ -427,12 +427,21 @@ class Logic {
   Logic named(String name, {Naming? naming}) =>
       _clone(name: name, naming: naming)..gets(this);
 
+  /// Validates that [width] is legal before constructing backing storage.
+  static int _validateWidth(int width) {
+    if (width < 0) {
+      throw LogicConstructionException(
+          'Logic width must be greater than or equal to 0.');
+    }
+    return width;
+  }
+
   /// An internal constructor for [Logic] which additional provides access to
   /// setting the [wire].
   Logic._({String? name, int width = 1, Naming? naming, _Wire? wire})
       : naming = Naming.chooseNaming(name, naming),
         name = Naming.chooseName(name, naming),
-        _wire = wire ?? _Wire(width: width) {
+  _wire = wire ?? _Wire(width: _validateWidth(width)) {
     if (width < 0) {
       throw LogicConstructionException(
         'Logic width must be greater than or equal to 0.',

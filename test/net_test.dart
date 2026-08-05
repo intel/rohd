@@ -41,6 +41,16 @@ class TopModWithDrivers extends Module {
   }
 }
 
+class TriStateSynthTop extends Module {
+  TriStateSynthTop(Logic data, Logic enable) : super(name: 'triStateSynthTop') {
+    data = addInput('data', data, width: data.width);
+    enable = addInput('enable', enable);
+
+    final bus = addInOut('bus', LogicNet(width: data.width), width: data.width);
+    bus <= TriStateBuffer(data, enable: enable).out;
+  }
+}
+
 class SubModInoutOnly extends Module {
   SubModInoutOnly({LogicNet? inio, LogicNet? outio}) : super(name: 'submod') {
     final internalio = LogicNet(name: 'internalio');
@@ -346,6 +356,35 @@ void main() {
     await Simulator.reset();
   });
 
+  group('tristate buffer', () {
+    test('drives input, z, or x based on enable', () async {
+      final data = Logic(name: 'data', width: 4);
+      final enable = Logic(name: 'enable');
+      final buffer = TriStateBuffer(data, enable: enable);
+      await buffer.build();
+
+      data.put(0xa);
+      enable.put(1);
+      expect(buffer.out.value, LogicValue.ofInt(0xa, 4));
+
+      enable.put(0);
+      expect(buffer.out.value, LogicValue.filled(4, LogicValue.z));
+
+      enable.put(LogicValue.x);
+      expect(buffer.out.value, LogicValue.filled(4, LogicValue.x));
+    });
+
+    test('generates custom assign for inout synthesis', () async {
+      final top = TriStateSynthTop(Logic(width: 4), Logic());
+      await top.build();
+
+      expect(
+        top.dumpSystemVerilog(),
+        contains("assign bus = enable ? data : 4'bzzzz; // tristate"),
+      );
+    });
+  });
+
   test('mod array to net hier', () async {
     final mod = ModArrToNetTop(LogicArray.net([2], 8));
     await mod.build();
@@ -376,12 +415,72 @@ void main() {
     expect(a.value, LogicValue.z);
   });
 
+  test('put updates blasted net subsets', () {
+    final net = LogicNet(width: 2)
+      ..assignSubset([LogicNet()])
+      ..put(LogicValue.ofString('10'));
+
+    expect(net.value, LogicValue.ofString('10'));
+  });
+
+  test('put updates blasted net subsets at nonzero offsets', () {
+    final net = LogicNet(width: 4);
+    final middleLow = LogicNet();
+    final middleHigh = LogicNet();
+
+    net
+      ..assignSubset([middleLow, middleHigh], start: 1)
+      ..put(LogicValue.ofString('1010'));
+
+    expect(net.value, LogicValue.ofString('1010'));
+    expect(middleLow.value, LogicValue.one);
+    expect(middleHigh.value, LogicValue.zero);
+  });
+
+  test('whole connection merges already blasted nets', () {
+    final first = LogicNet(width: 2);
+    final firstLow = LogicNet();
+    final second = LogicNet(width: 2);
+    final secondHigh = LogicNet();
+
+    first.assignSubset([firstLow]);
+    second.assignSubset([secondHigh], start: 1);
+
+    first <= second;
+
+    first.put(LogicValue.ofString('10'));
+    expect(second.value, LogicValue.ofString('10'));
+    expect(firstLow.value, LogicValue.zero);
+    expect(secondHigh.value, LogicValue.one);
+
+    second.put(LogicValue.ofString('01'));
+    expect(first.value, LogicValue.ofString('01'));
+    expect(firstLow.value, LogicValue.one);
+    expect(secondHigh.value, LogicValue.zero);
+  });
+
+  test('net accepts aliased logic drivers with the same value', () {
+    final source = Logic(name: 'source');
+    final alias = Logic(name: 'alias')..gets(source);
+    final net = LogicNet(name: 'net');
+
+    net <= source;
+    net <= alias;
+
+    source.put(1);
+    expect(net.value, LogicValue.one);
+
+    source.put(0);
+    expect(net.value, LogicValue.zero);
+  });
+
   test('basic net with logic drivers', () {
     final a = Logic(name: 'a');
     final b = Logic(name: 'b');
 
     final n = LogicNet(name: 'n');
 
+    n <= a;
     n <= a;
     n <= b;
 

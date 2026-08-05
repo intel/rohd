@@ -139,6 +139,263 @@ class _CountingSynthDefinition extends SystemVerilogSynthModuleDefinition {
   }
 }
 
+class _SynthMappingStruct extends LogicStructure {
+  final bool asNet;
+
+  factory _SynthMappingStruct(
+          {String name = 'mappingStruct', bool asNet = false}) =>
+      _SynthMappingStruct._(
+        (asNet ? LogicNet.new : Logic.new)(name: 'low', width: 2),
+        (asNet ? LogicNet.new : Logic.new)(name: 'high', width: 3),
+        name: name,
+        asNet: asNet,
+      );
+
+  _SynthMappingStruct._(
+    Logic low,
+    Logic high, {
+    required super.name,
+    required this.asNet,
+  }) : super([low, high]);
+
+  @override
+  _SynthMappingStruct clone({String? name}) =>
+      _SynthMappingStruct(name: name ?? this.name, asNet: asNet);
+}
+
+enum _SynthMappingTag { input, output, inOut }
+
+class _SynthMappingInterface extends Interface<_SynthMappingTag> {
+  Logic get ifInput => port('ifInput');
+  Logic get ifOutput => port('ifOutput');
+  Logic get ifInOut => port('ifInOut');
+
+  _SynthMappingInterface() {
+    setPorts([
+      Logic.port('ifInput', 2),
+      LogicArray.port('ifArrayInput', [2], 3),
+    ], {
+      _SynthMappingTag.input,
+    });
+    setPorts([Logic.port('ifOutput', 2)], {_SynthMappingTag.output});
+    setPorts([LogicNet.port('ifInOut', 2)], {_SynthMappingTag.inOut});
+  }
+
+  @override
+  _SynthMappingInterface clone() => _SynthMappingInterface();
+}
+
+class _SynthMappingSubModule extends Module {
+  late final Logic scalarOut;
+  late final LogicArray arrayOut;
+  late final _SynthMappingStruct structOut;
+
+  _SynthMappingSubModule({
+    required Logic scalarIn,
+    required LogicArray arrayIn,
+    required _SynthMappingStruct structIn,
+    required LogicNet scalarInOut,
+    required LogicArray arrayInOut,
+    required _SynthMappingStruct structInOut,
+    required _SynthMappingInterface interface,
+  }) : super(name: 'mappingSub') {
+    scalarIn = addInput('scalarIn', scalarIn, width: scalarIn.width);
+    arrayIn = addInputArray(
+      'arrayIn',
+      arrayIn,
+      dimensions: arrayIn.dimensions,
+      elementWidth: arrayIn.elementWidth,
+    );
+    structIn = addTypedInput('structIn', structIn);
+
+    addInOut('scalarInOut', scalarInOut, width: scalarInOut.width);
+    addInOutArray(
+      'arrayInOut',
+      arrayInOut,
+      dimensions: arrayInOut.dimensions,
+      elementWidth: arrayInOut.elementWidth,
+    );
+    addTypedInOut('structInOut', structInOut);
+
+    scalarOut = addOutput('scalarOut', width: scalarIn.width)..gets(scalarIn);
+    arrayOut = addOutputArray(
+      'arrayOut',
+      dimensions: arrayIn.dimensions,
+      elementWidth: arrayIn.elementWidth,
+    )..gets(arrayIn);
+    structOut = addTypedOutput('structOut', structIn.clone)..gets(structIn);
+
+    interface = _SynthMappingInterface()
+      ..connectIO(
+        this,
+        interface,
+        inputTags: {_SynthMappingTag.input},
+        outputTags: {_SynthMappingTag.output},
+        inOutTags: {_SynthMappingTag.inOut},
+      );
+    interface.ifOutput <= interface.ifInput;
+  }
+}
+
+class _SynthMappingTopModule extends Module {
+  late final _SynthMappingSubModule mappingSubModule;
+
+  _SynthMappingTopModule() : super(name: 'mappingTop') {
+    final scalarIn = addInput('scalarIn', Logic(width: 4), width: 4);
+    final arrayIn = addInputArray(
+      'arrayIn',
+      LogicArray([2], 3),
+      dimensions: [2],
+      elementWidth: 3,
+    );
+    final structIn = addTypedInput('structIn', _SynthMappingStruct());
+
+    final scalarInOut = addInOut('scalarInOut', LogicNet(width: 4), width: 4);
+    final arrayInOut = addInOutArray(
+      'arrayInOut',
+      LogicArray.net([2], 3),
+      dimensions: [2],
+      elementWidth: 3,
+    );
+    final structInOut = addTypedInOut(
+      'structInOut',
+      _SynthMappingStruct(asNet: true),
+    );
+
+    final externalInterface = _SynthMappingInterface();
+    final topInterface = _SynthMappingInterface()
+      ..connectIO(
+        this,
+        externalInterface,
+        inputTags: {_SynthMappingTag.input},
+        outputTags: {_SynthMappingTag.output},
+        inOutTags: {_SynthMappingTag.inOut},
+      );
+
+    mappingSubModule = _SynthMappingSubModule(
+      scalarIn: scalarIn,
+      arrayIn: arrayIn,
+      structIn: structIn,
+      scalarInOut: scalarInOut,
+      arrayInOut: arrayInOut,
+      structInOut: structInOut,
+      interface: topInterface,
+    );
+
+    addOutput('scalarOut', width: scalarIn.width) <= mappingSubModule.scalarOut;
+    addOutputArray(
+          'arrayOut',
+          dimensions: arrayIn.dimensions,
+          elementWidth: arrayIn.elementWidth,
+        ) <=
+        mappingSubModule.arrayOut;
+    addTypedOutput('structOut', structIn.clone) <= mappingSubModule.structOut;
+  }
+}
+
+class _SynthCustomDefinitionTop extends Module {
+  late final _SynthCustomDefinitionLeaf leaf;
+
+  _SynthCustomDefinitionTop() : super(name: 'customDefTop') {
+    final a = addInput('a', Logic(width: 4), width: 4);
+    leaf = _SynthCustomDefinitionLeaf(a);
+    addOutput('y', width: 4) <= leaf.y;
+  }
+}
+
+class _SynthCustomDefinitionLeaf extends Module with SystemVerilog {
+  Logic get y => output('y');
+
+  _SynthCustomDefinitionLeaf(Logic a)
+      : super(name: 'customDefLeaf', definitionName: 'CustomDefLeaf') {
+    a = addInput('a', a, width: 4);
+    addOutput('y', width: 4) <= a;
+  }
+
+  @override
+  String? definitionVerilog(String definitionType) => '''
+module $definitionType (
+  input logic [3:0] a,
+  output logic [3:0] y
+);
+  assign y = a;
+endmodule
+''';
+}
+
+class _SynthBadInlineTop extends Module {
+  _SynthBadInlineTop() : super(name: 'badInlineTop') {
+    final a = addInput('a', Logic());
+    final badInline = _SynthBadInlineLeaf(a);
+    addOutput('y0') <= badInline.y0;
+    addOutput('y1') <= badInline.y1;
+  }
+}
+
+class _SynthBadInlineLeaf extends Module with InlineSystemVerilog {
+  Logic get y0 => output('y0');
+  Logic get y1 => output('y1');
+
+  _SynthBadInlineLeaf(Logic a) : super(name: 'badInlineLeaf') {
+    a = addInput('a', a);
+    addOutput('y0') <= a;
+    addOutput('y1') <= ~a;
+  }
+
+  @override
+  String inlineVerilog(Map<String, String> inputs) => '~${inputs['a']}';
+}
+
+class _SynthParameterizedInOutTop extends Module {
+  _SynthParameterizedInOutTop() : super(name: 'parameterizedInOutTop') {
+    final bus = addInOut('bus', LogicNet(width: 4), width: 4);
+    final enable = addInput('enable', Logic());
+    _SynthParameterizedInOutLeaf(bus, enable);
+  }
+}
+
+class _SynthParameterizedInOutLeaf extends Module with SystemVerilog {
+  @override
+  final List<SystemVerilogParameterDefinition> definitionParameters = const [
+    SystemVerilogParameterDefinition('WIDTH', type: 'int', defaultValue: '4'),
+    SystemVerilogParameterDefinition(
+      'RESET_VALUE',
+      type: 'logic [3:0]',
+      defaultValue: "4'h0",
+    ),
+  ];
+
+  _SynthParameterizedInOutLeaf(LogicNet bus, Logic enable)
+      : super(name: 'parameterizedInOutLeaf') {
+    bus = addInOut('bus', bus, width: 4);
+    enable = addInput('enable', enable);
+
+    bus <= TriStateBuffer(Const(0xa, width: 4), enable: enable).out;
+  }
+
+  @override
+  String? definitionVerilog(String definitionType) => null;
+}
+
+class _SynthUtilityTop extends Module {
+  late final Logic a;
+  late final Logic y;
+  late final Logic internal;
+  late final LogicArray words;
+
+  _SynthUtilityTop() : super(name: 'synthUtilityTop') {
+    a = addInput('a', Logic(width: 4), width: 4);
+    y = addOutput('y', width: 4);
+    internal = Logic(width: 4, name: 'internal', naming: Naming.mergeable);
+    words = LogicArray([2], 2, name: 'words');
+
+    internal <= a;
+    words.elements[0] <= internal.getRange(0, 2);
+    words.elements[1] <= internal.getRange(2, 4);
+    y <= words.elements.rswizzle();
+  }
+}
+
 void main() {
   tearDown(() async {
     await Simulator.reset();
@@ -188,6 +445,217 @@ void main() {
       expect(synthResults.where((e) => e.module is AModule).length, 2);
       expect(synthResults.where((e) => e.module is BModule).length, 1);
     });
+
+    test('synth utility objects expose range and reference metadata', () async {
+      final top = _SynthUtilityTop();
+      await top.build();
+
+      final definition = SynthModuleDefinition(top);
+      final aSynth = definition.getSynthLogic(top.a)!;
+      final ySynth = definition.getSynthLogic(top.y)!;
+      final internalSynth = definition.getSynthLogic(top.internal)!;
+      final wordsSynth = definition.getSynthLogic(top.words)!;
+      final word0Synth = definition.getSynthLogic(top.words.elements[0])!;
+
+      expect(definition.toString(), "module name: 'synthUtilityTop'");
+      expect(aSynth.definitionName(), '[3:0] a');
+      expect(wordsSynth.definitionName(), '[1:0][1:0] words');
+      expect(word0Synth.name, 'words[0]');
+      expect(word0Synth.toString(), contains('element 0'));
+
+      final bitReference = SynthLogicPackedBitReference(
+        aSynth,
+        2,
+        parentSynthModuleDefinition: definition,
+      );
+      expect(bitReference.needsDeclaration, isFalse);
+      expect(bitReference.mergeable, isFalse);
+      expect(bitReference.isPort(top), isTrue);
+      expect(bitReference.hasDstConnectionsPresent(), isFalse);
+      expect(bitReference.hasSrcConnectionsPresent(), isFalse);
+      expect(bitReference.name, 'a[2]');
+
+      final fullAssignment = SynthAssignment(aSynth, ySynth);
+      expect(fullAssignment.width, 4);
+      expect(fullAssignment.toString(), contains(' <= '));
+      expect(fullAssignment.toString(), contains('logics contained: [y'));
+      expect(fullAssignment.toString(), contains('logics contained: [a'));
+
+      final partialAssignment = PartialSynthAssignment(
+        word0Synth,
+        ySynth,
+        dstUpperIndex: 1,
+        dstLowerIndex: 0,
+      );
+      expect(partialAssignment.dstUpperIndex, 1);
+      expect(partialAssignment.dstLowerIndex, 0);
+      expect(partialAssignment.toString(), contains('[1:0] <= '));
+      expect(partialAssignment.toString(), contains('element 0'));
+
+      final rangeAssignment = RangeSynthAssignment(
+        aSynth,
+        ySynth,
+        srcUpperIndex: 3,
+        srcLowerIndex: 2,
+        dstUpperIndex: 1,
+        dstLowerIndex: 0,
+      );
+      expect(rangeAssignment.width, 2);
+      expect(rangeAssignment.toString(), contains('[1:0] <= '));
+      expect(rangeAssignment.toString(), contains('[3:2]'));
+
+      final constantSynth = SynthLogic(
+        Const(0, width: 2),
+        parentSynthModuleDefinition: definition,
+        constNameDisallowed: true,
+      );
+      expect(constantSynth.constNameDisallowed, isTrue);
+      expect(constantSynth.needsDeclaration, isTrue);
+
+      final mergeableSynth = SynthLogic(
+        Logic(width: 4, naming: Naming.mergeable),
+        parentSynthModuleDefinition: definition,
+      );
+      final mergeTarget = SynthLogic(
+        Logic(width: 4, naming: Naming.mergeable),
+        parentSynthModuleDefinition: definition,
+      );
+      final merged = SynthLogic.tryMerge(mergeTarget, mergeableSynth);
+      expect(merged, isNotNull);
+      expect(merged!.removed, same(mergeableSynth));
+      expect(mergeableSynth.resolved, same(mergeTarget));
+
+      final netSynth = SynthLogic(
+        LogicNet(width: 4, naming: Naming.mergeable),
+        parentSynthModuleDefinition: definition,
+      );
+      expect(SynthLogic.tryMerge(internalSynth, netSynth), isNull);
+    });
+
+    test('systemverilog synthesis records submodule port mappings', () async {
+      final top = _SynthMappingTopModule();
+      await top.build();
+
+      final synthBuilder = SynthBuilder(top, SystemVerilogSynthesizer());
+      final sv = synthBuilder
+          .getSynthFileContents()
+          .map((file) => file.contents)
+          .join('\n');
+
+      expect(sv, contains('mappingSub'));
+      expect(sv, contains('.scalarIn('));
+      expect(sv, contains('.scalarOut('));
+      expect(sv, contains('.scalarInOut('));
+      expect(sv, contains('.arrayIn('));
+      expect(sv, contains('.arrayOut('));
+      expect(sv, contains('.arrayInOut('));
+      expect(sv, contains('.structIn('));
+      expect(sv, contains('.structOut('));
+      expect(sv, contains('.structInOut('));
+      expect(sv, contains('.ifInput('));
+      expect(sv, contains('.ifOutput('));
+      expect(sv, contains('.ifInOut('));
+
+      final definition = SynthModuleDefinition(top);
+      final instantiation = definition.subModuleInstantiations.singleWhere(
+        (instantiation) => instantiation.module == top.mappingSubModule,
+      );
+
+      expect(instantiation.needsInstantiation, isTrue);
+      expect(instantiation.toString(), contains('mappingSub'));
+      expect(
+          instantiation.inputMapping.keys,
+          containsAll({
+            'scalarIn',
+            'arrayIn',
+            'structIn',
+            'ifInput',
+            'ifArrayInput',
+          }));
+      expect(
+          instantiation.outputMapping.keys,
+          containsAll({
+            'scalarOut',
+            'arrayOut',
+            'structOut',
+            'ifOutput',
+          }));
+      expect(
+          instantiation.inOutMapping.keys,
+          containsAll({
+            'scalarInOut',
+            'arrayInOut',
+            'structInOut',
+            'ifInOut',
+          }));
+
+      final inputSynthLogic = instantiation.inputMapping.values.first;
+      final outputSynthLogic = instantiation.outputMapping.values.first;
+      final inOutSynthLogic = instantiation.inOutMapping.values.first;
+
+      expect(
+        () => instantiation.setInputMapping('missingInput', inputSynthLogic),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(
+        () => instantiation.setInputMapping('scalarIn', inputSynthLogic),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(
+        () => instantiation.setOutputMapping('missingOutput', outputSynthLogic),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(
+        () => instantiation.setOutputMapping('scalarOut', outputSynthLogic),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(
+        () => instantiation.setInOutMapping('missingInOut', inOutSynthLogic),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(
+        () => instantiation.setInOutMapping('scalarInOut', inOutSynthLogic),
+        throwsA(isA<AssertionError>()),
+      );
+    });
+
+    test('systemverilog synthesis emits custom definition files', () async {
+      final top = _SynthCustomDefinitionTop();
+      await top.build();
+
+      final sv = top.dumpSystemVerilog();
+      expect(sv, contains(RegExp(r'CustomDefLeaf\s+customDefLeaf')));
+      expect(sv, contains('module CustomDefLeaf'));
+
+      final synthBuilder = SynthBuilder(top, SystemVerilogSynthesizer());
+      final customDefinitionResult = synthBuilder.synthesisResults.singleWhere(
+        (result) => result.module == top.leaf,
+      );
+
+      final synthFile = customDefinitionResult.toSynthFileContents().single;
+      expect(synthFile.name, 'CustomDefLeaf');
+      expect(synthFile.contents, contains('module CustomDefLeaf'));
+    });
+
+    test('inline systemverilog requires one result signal', () async {
+      final top = _SynthBadInlineTop();
+      await top.build();
+
+      expect(top.dumpSystemVerilog, throwsException);
+    });
+
+    test('systemverilog synthesis emits parameterized inout modules', () async {
+      final top = _SynthParameterizedInOutTop();
+      await top.build();
+
+      final sv = top.dumpSystemVerilog();
+
+      expect(sv, contains('parameter int WIDTH = 4'));
+      expect(sv, contains("parameter logic [3:0] RESET_VALUE = 4'h0"));
+      expect(sv, contains('inout wire logic [3:0] bus'));
+      expect(sv, contains(RegExp(r'_SynthParameterizedInOutLeaf\s+#')));
+    });
+
 
     group('synthesis scaling', () {
       for (final laneCount in [8, 128]) {

@@ -143,12 +143,171 @@ class ConstAliasModule extends Module {
   }
 }
 
+class DirectGateOutputsModule extends Module {
+  DirectGateOutputsModule(Logic a, Logic b) : super(name: 'direct_gate_mod') {
+    a = addInput('a', a, width: a.width);
+    b = addInput('b', b, width: b.width);
+
+    final notGate = AndUnary(a);
+    final andGate = And2Gate(a, b);
+    final cmpGate = LessThan(a, b);
+    final muxGate = Mux(a[0], b, a);
+    final addGate = Add(a, 1);
+    final subtractGate = Subtract(a, b);
+    final multiplyGate = Multiply(a, b);
+    final divideGate = Divide(a, b);
+    final moduloGate = Modulo(a, b);
+    final powerGate = Power(a, 2);
+    final equalsGate = Equals(a, b);
+    final notEqualsGate = NotEquals(a, b);
+    final greaterThanGate = GreaterThan(a, b);
+    final lessThanOrEqualGate = LessThanOrEqual(a, b);
+    final greaterThanOrEqualGate = GreaterThanOrEqual(a, b);
+    final replicateGate = ReplicationOp(a[0], 3);
+
+    addOutput('unary_y') <= notGate.out;
+    addOutput('and_y', width: a.width) <= andGate.out;
+    addOutput('cmp_y') <= cmpGate.out;
+    addOutput('mux_y', width: a.width) <= muxGate.out;
+    addOutput('add_out', width: a.width) <= addGate.sum;
+    addOutput('add_y', width: a.width) <= addGate.sum;
+    addOutput('add_carry') <= addGate.carry;
+    addOutput('subtracted', width: a.width) <= subtractGate.out;
+    addOutput('multiplied', width: a.width) <= multiplyGate.out;
+    addOutput('divided', width: a.width) <= divideGate.out;
+    addOutput('modulo', width: a.width) <= moduloGate.out;
+    addOutput('power', width: a.width) <= powerGate.out;
+    addOutput('equals') <= equalsGate.out;
+    addOutput('not_equals') <= notEqualsGate.out;
+    addOutput('greater_than') <= greaterThanGate.out;
+    addOutput('less_than_or_equal') <= lessThanOrEqualGate.out;
+    addOutput('greater_than_or_equal') <= greaterThanOrEqualGate.out;
+    addOutput('replicated', width: 3) <= replicateGate.replicated;
+  }
+}
+
 void main() {
   tearDown(() async {
     await Simulator.reset();
   });
 
   group('functional', () {
+    test('left shift output narrows expanded SystemVerilog width', () {
+      final shifted = LShift(Logic(width: 4), 1);
+
+      expect(shifted.out.width, 4);
+    });
+
+    test('binary gates require equal width inputs', () {
+      final a = Logic(name: 'a', width: 2);
+      final b = Logic(name: 'b', width: 3);
+
+      expect(
+        () => a & b,
+        throwsA(
+          isA<PortWidthMismatchException>().having(
+            (exception) => exception.message,
+            'message',
+            allOf(
+              contains('Expected ports'),
+              contains('to be the same width'),
+            ),
+          ),
+        ),
+      );
+    });
+
+    test('gate modules expose helpers and validate widths', () async {
+      final mod = DirectGateOutputsModule(Logic(width: 4), Logic(width: 4));
+      await mod.build();
+
+      final vectors = [
+        Vector({
+          'a': 0xf,
+          'b': 0x3,
+        }, {
+          'unary_y': 1,
+          'and_y': 0x3,
+          'cmp_y': 0,
+          'mux_y': 0x3,
+          'add_out': 0,
+          'add_y': 0,
+          'add_carry': 1,
+          'subtracted': 0xc,
+          'multiplied': 0xd,
+          'divided': 5,
+          'modulo': 0,
+          'power': 1,
+          'equals': 0,
+          'not_equals': 1,
+          'greater_than': 1,
+          'less_than_or_equal': 0,
+          'greater_than_or_equal': 1,
+          'replicated': 7,
+        }),
+        Vector({
+          'a': 0x2,
+          'b': 0x5,
+        }, {
+          'unary_y': 0,
+          'and_y': 0,
+          'cmp_y': 1,
+          'mux_y': 0x2,
+          'add_out': 0x3,
+          'add_y': 0x3,
+          'add_carry': 0,
+          'subtracted': 0xd,
+          'multiplied': 0xa,
+          'divided': 0,
+          'modulo': 2,
+          'power': 4,
+          'equals': 0,
+          'not_equals': 1,
+          'greater_than': 0,
+          'less_than_or_equal': 1,
+          'greater_than_or_equal': 0,
+          'replicated': 0,
+        }),
+        Vector({
+          'a': 0x7,
+          'b': 0x0,
+        }, {
+          'unary_y': 0,
+          'and_y': 0,
+          'cmp_y': 0,
+          'mux_y': 0,
+          'add_out': 0x8,
+          'add_y': 0x8,
+          'add_carry': 0,
+          'subtracted': 0x7,
+          'multiplied': 0,
+          'divided': LogicValue.filled(4, LogicValue.x),
+          'modulo': LogicValue.filled(4, LogicValue.x),
+          'power': 1,
+          'equals': 0,
+          'not_equals': 1,
+          'greater_than': 1,
+          'less_than_or_equal': 0,
+          'greater_than_or_equal': 1,
+          'replicated': 7,
+        }),
+      ];
+
+      await SimCompare.checkFunctionalVector(mod, vectors);
+      SimCompare.checkIverilogVector(mod, vectors);
+
+      expect(() => LessThan(Logic(width: 2), Logic(width: 3)),
+          throwsA(isA<PortWidthMismatchException>()));
+      expect(() => Add(Logic(width: 2), Logic(width: 3)),
+          throwsA(isA<PortWidthMismatchException>()));
+      expect(() => Mux(Logic(width: 2), Logic(), Logic()),
+          throwsA(isA<PortWidthMismatchException>()));
+      expect(() => Mux(Logic(), Logic(width: 2), Logic(width: 3)),
+          throwsA(isA<PortWidthMismatchException>()));
+      expect(() => ReplicationOp(Logic(), 0), throwsA(isA<Exception>()));
+      expect(() => AndUnary(Logic()).inlineVerilog({}), throwsA(anything));
+    });
+
     test('NotGate single bit', () async {
       final a = Logic();
       final gtm = GateTestModule(a, Logic());
@@ -779,6 +938,26 @@ void main() {
         await gtm.build();
         final vectors = [
           Vector({'a': bin('010')}, {'a_arshift_const': bin('001')}),
+        ];
+        await SimCompare.checkFunctionalVector(gtm, vectors);
+        SimCompare.checkIverilogVector(gtm, vectors);
+      });
+
+      test('shift by Const', () async {
+        final gtm = ShiftTestModule(
+          Logic(width: 3),
+          Logic(width: 8),
+          constant: Const(1),
+        );
+        await gtm.build();
+        final vectors = [
+          Vector({
+            'a': bin('110')
+          }, {
+            'a_arshift_const': bin('111'),
+            'a_lshift_const': bin('100'),
+            'a_rshift_const': bin('011'),
+          }),
         ];
         await SimCompare.checkFunctionalVector(gtm, vectors);
         SimCompare.checkIverilogVector(gtm, vectors);

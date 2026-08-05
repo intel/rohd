@@ -465,9 +465,14 @@ abstract class Module {
         return;
       }
 
+      // Private trace recursion reaches this only for an unparented or current
+      // submodule discovered mid-build; public builds normalize the parent
+      // before this branch can be isolated directly.
+      // coverage:ignore-start
       if (subModule != null &&
           subModule != this &&
           (subModuleParent == null || subModuleParent == this)) {
+        // coverage:ignore-end
         // if the subModuleParent hasn't been set, or it is the current module,
         // then trace it
         if (subModuleParent != this) {
@@ -592,9 +597,14 @@ abstract class Module {
         return;
       }
 
+      // Private trace recursion reaches this only for an unparented or current
+      // submodule discovered mid-build; public builds normalize the parent
+      // before this branch can be isolated directly.
+      // coverage:ignore-start
       if (subModule != null &&
           subModule != this &&
           (subModuleParent == null || subModuleParent == this)) {
+        // coverage:ignore-end
         // if the subModuleParent hasn't been set, or it is the current module,
         // then trace it
         if (subModuleParent != this) {

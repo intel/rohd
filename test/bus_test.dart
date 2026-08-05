@@ -253,6 +253,16 @@ class RankZeroArraySliceModule extends Module {
   }
 }
 
+class NonContiguousSwizzleMod extends Module {
+  NonContiguousSwizzleMod(Logic a) : super(name: 'non_contiguous_swizzle_mod') {
+    a = addInput('a', a, width: a.width);
+
+    addOutput('collapsed', width: 3) <= [a[3], a[2], a[1]].swizzle();
+    addOutput('expanded', width: 2) <= [a[1], a[3]].swizzle();
+    addOutput('reordered', width: 3) <= [a[2], a[0], a[1]].swizzle();
+  }
+}
+
 void main() {
   tearDown(() async {
     await Simulator.reset();
@@ -366,6 +376,31 @@ void main() {
     ];
     await SimCompare.checkFunctionalVector(mod, vectors);
     SimCompare.checkIverilogVector(mod, vectors);
+  });
+
+  test('bus subset validates requested indices', () {
+    final bus = Logic(width: 4);
+
+    expect(() => BusSubset(bus, -1, 0), throwsA(isA<Exception>()));
+    expect(() => BusSubset(bus, 0, -1), throwsA(isA<Exception>()));
+    expect(() => BusSubset(bus, 4, 0), throwsA(isA<Exception>()));
+    expect(() => BusSubset(bus, 0, 4), throwsA(isA<Exception>()));
+    expect(() => BusSubset(bus, 0, 1).inlineVerilog({}), throwsA(anything));
+    expect(() => Swizzle([bus]).inlineVerilog({}), throwsA(anything));
+  });
+
+  test('swizzle SystemVerilog collapses only contiguous bit selects', () async {
+    final mod = NonContiguousSwizzleMod(Logic(width: 4));
+    await mod.build();
+
+    final sv = mod.dumpSystemVerilog();
+
+    expect(sv, contains('a[3:1]'));
+    expect(sv, contains('a[1]'));
+    expect(sv, contains('a[3]'));
+    expect(sv, contains('a[2]'));
+    expect(sv, contains('a[0]'));
+    expect(sv, isNot(contains('assign reordered = a[2:0]')));
   });
 
   group('functional', () {

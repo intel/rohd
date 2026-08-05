@@ -410,6 +410,27 @@ class SequentialModule extends Module {
   }
 }
 
+class PriorityCaseNoMatchModule extends Module {
+  Logic get expression => input('expression');
+  Logic get out => output('out');
+
+  PriorityCaseNoMatchModule(Logic expression)
+      : super(name: 'priority_case_no_match_module') {
+    expression = addInput('expression', expression);
+    final out = addOutput('out');
+
+    Combinational([
+      Case(
+        expression,
+        [
+          CaseItem(Const(1), [out < Const(1)])
+        ],
+        conditionalType: ConditionalType.priority,
+      )
+    ]);
+  }
+}
+
 class SingleIfModule extends Module {
   SingleIfModule(Logic a) : super(name: 'combmodule') {
     a = addInput('a', a);
@@ -502,6 +523,46 @@ class MultipleConditionalModule extends Module {
       If.block([ElseIf.s(a, condOne), ElseIf.s(b, condOne)])
     ]);
   }
+}
+
+class DriveXAfterReadConditional extends Conditional {
+  final Logic receiver;
+
+  DriveXAfterReadConditional(this.receiver);
+
+  @override
+  List<Conditional> get conditionals => const [];
+
+  @override
+  List<Logic> get drivers => const [];
+
+  @override
+  List<Logic> get receivers => [receiver];
+
+  @override
+  List<Logic> calculateReceivers() => receivers;
+
+  @override
+  void execute(Set<Logic>? drivenSignals, void Function(Logic toGuard)? guard) {
+    guard!(receiverOutput(receiver));
+    driveX(drivenSignals);
+  }
+
+  @override
+  Map<Logic, Logic> processSsa(
+    Map<Logic, Logic> currentMappings, {
+    required int context,
+  }) =>
+      currentMappings;
+
+  @override
+  String verilogContents(
+    int indent,
+    Map<String, String> inputsNameMap,
+    Map<String, String> outputsNameMap,
+    String assignOperator,
+  ) =>
+      '';
 }
 
 void main() {
@@ -644,6 +705,71 @@ void main() {
   });
 
   group('functional', () {
+    test('conditional helper objects expose drivers and strings', () {
+      final receiver = Logic(name: 'receiver');
+      final driver = Logic(name: 'driver');
+      final assign = receiver < driver;
+      final group = ConditionalGroup([assign]);
+      final emptyGroup = ConditionalGroup([]);
+      final ifBlock = If.block([
+        Iff(Logic(name: 'cond'), [assign]),
+        Else([]),
+      ]);
+
+      expect(assign.toString(), 'receiver < driver');
+      expect(assign.drivers, [driver]);
+      expect(assign.receivers, [receiver]);
+      expect(group.drivers, [driver]);
+      expect(group.receivers, [receiver]);
+      expect(group.conditionals, [assign]);
+      expect(group.processSsa({}, context: 0), isEmpty);
+      expect(emptyGroup.processSsa({}, context: 0), isEmpty);
+      expect(ifBlock.toString(), contains('cond'));
+      expect(ifBlock.toString(), contains('Else'));
+      expect(() => Logic(width: 2) < Logic(width: 3),
+          throwsA(isA<PortWidthMismatchException>()));
+      expect(() => ElseIf(Logic(width: 2), []),
+          throwsA(isA<PortWidthMismatchException>()));
+    });
+
+    test('ssa rejects assigning an already-driven signal', () {
+      final receiver = Logic(name: 'receiver');
+
+      receiver <= Const(0);
+
+      expect(
+        () => Combinational.ssa((s) => [s(receiver) < Const(1)]),
+        throwsA(isA<MappedSignalAlreadyAssignedException>()),
+      );
+    });
+
+    test('driveX reports write-after-read path', () {
+      final receiver = Logic(name: 'receiver');
+
+      expect(
+        () => Combinational([DriveXAfterReadConditional(receiver)]),
+        throwsA(isA<WriteAfterReadException>()),
+      );
+    });
+
+    test('case helpers validate widths and stringify', () async {
+      final item = CaseItem(Const(0), [Logic(name: 'a') < Logic(name: 'b')]);
+      final caseBlock = Case(Logic(name: 'selector'), [item]);
+      final noMatchModule = PriorityCaseNoMatchModule(Logic());
+
+      expect(item.toString(), contains('a < b'));
+      expect(caseBlock.toString(), contains('case(Logic(1): selector'));
+      expect(
+        () => Case(Logic(width: 2), [CaseItem(Const(0), [])]),
+        throwsA(isA<PortWidthMismatchException>()),
+      );
+
+      await noMatchModule.build();
+      noMatchModule.expression.put(0);
+      await Simulator.run();
+      expect(noMatchModule.out.value, LogicValue.x);
+    });
+
     group('conditional loopy comb', () {
       test('normal', () async {
         try {

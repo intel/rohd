@@ -51,8 +51,12 @@ class _SequentialTrigger {
   /// The SystemVerilog keyword for this trigger.
   String get verilogTriggerKeyword => isPosedge ? 'posedge' : 'negedge';
 
+  // Debug-only representation of a private trigger; no public API exposes the
+  // trigger object except through exceptions/assertions.
+  // coverage:ignore-start
   @override
   String toString() => '@$verilogTriggerKeyword ${signal.name}';
+  // coverage:ignore-end
 }
 
 /// A tracking construct for potential race conditions between triggers and

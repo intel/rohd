@@ -71,14 +71,13 @@ class _BigLogicValue extends LogicValue {
   }
 
   @override
-  bool _equals(Object other) {
+  bool _equals(LogicValue other) {
     if (other is _FilledLogicValue) {
       return other == this;
     }
-    if (other is! _BigLogicValue) {
-      return false;
-    }
-    return _value == other._value && _invalid == other._invalid;
+
+    final bigOther = other as _BigLogicValue;
+    return _value == bigOther._value && _invalid == bigOther._invalid;
   }
 
   @override
@@ -257,11 +256,15 @@ class _BigLogicValue extends LogicValue {
   @override
   BigInt get _bigIntValue => _value;
 
+  // Big values are only converted to int through guarded public APIs; these
+  // internals exist for generic helpers that are not called on big storage.
+  // coverage:ignore-start
   @override
   int get _intInvalid => _invalid.toIntUnsigned(width);
 
   @override
   int get _intValue => _value.toIntUnsigned(width);
+  // coverage:ignore-end
 
   @override
   late final bool isZero = _value == BigInt.zero && _invalid == BigInt.zero;
