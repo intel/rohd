@@ -41,10 +41,19 @@ class ResultStore {
   ResultStore(this.kind, {Directory? root})
       : directory = Directory('${(root ?? defaultRoot).path}/$kind');
 
-  /// Where records are kept unless a root is given: `ROHD_CACHE`, else
-  /// `rohd` under `XDG_CACHE_HOME`, else `~/.cache/rohd`, and, where there
-  /// is no home directory, under the system's temporary directory.
+  /// If set, where records are kept unless a root is given, whatever the
+  /// environment says. For tests of code that keeps results.
+  static Directory? rootOverride;
+
+  /// Where records are kept unless a root is given: [rootOverride] if set,
+  /// else `ROHD_CACHE`, else `rohd` under `XDG_CACHE_HOME`, else
+  /// `~/.cache/rohd`, and, where there is no home directory, under the
+  /// system's temporary directory.
   static Directory get defaultRoot {
+    final overridden = rootOverride;
+    if (overridden != null) {
+      return overridden;
+    }
     final environment = Platform.environment;
     final override = environment['ROHD_CACHE'];
     if (override != null && override.isNotEmpty) {

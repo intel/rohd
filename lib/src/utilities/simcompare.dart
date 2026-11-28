@@ -18,6 +18,7 @@ import 'package:rohd/src/signals/signals.dart';
 import 'package:rohd/src/synthesizers/systemc/systemc_synthesis_result.dart';
 import 'package:rohd/src/utilities/executable.dart';
 import 'package:rohd/src/utilities/systemc_toolchain.dart';
+import 'package:rohd/src/utilities/result_store.dart';
 import 'package:rohd/src/utilities/uniquifier.dart';
 import 'package:rohd/src/utilities/web.dart';
 import 'package:test/test.dart';
@@ -251,6 +252,71 @@ class SimCompareReport {
   /// The result for [backend], or `null` if it was not selected.
   SimCompareBackendResult? operator [](SimCompareBackend backend) =>
       results[backend];
+}
+
+/// Results of running other simulators and compilers, kept between runs.
+///
+/// A run is identified by everything its result depends on: what the tool
+/// reports as its version, its options, and the complete text it is given.
+/// Only a run that passed is recorded, so a failure is always shown again.
+/// A run is neither looked up nor recorded when something it reads cannot be
+/// seen here; see [reads] and [named].
+class _NativeResults {
+  static final Map<String, String?> _versions = {};
+
+  /// The first line of what [executable] prints for [arguments], or null if
+  /// it cannot be run.
+  static String? version(String executable, List<String> arguments) =>
+      _versions.putIfAbsent('$executable ${arguments.join(' ')}', () {
+        try {
+          final result = Process.runSync(executable, arguments);
+          final lines = '${result.stdout}\n${result.stderr}'
+              .split('\n')
+              .map((line) => line.trim())
+              .where((line) => line.isNotEmpty);
+          return result.exitCode == 0 && lines.isNotEmpty ? lines.first : null;
+        } on ProcessException {
+          return null;
+        }
+      });
+
+  static final _fileOption = RegExp(
+      r'^(-I.*|-y.*|\+incdir.*|\+libext.*|-f|-F|-c|-l|-L.*|-v|--?include.*'
+      r'|-CFLAGS|-LDFLAGS)$');
+
+  /// Whether any of [arguments] may name a file or directory, whose
+  /// contents the tool would read.
+  static bool named(Iterable<String> arguments) => arguments.any((argument) =>
+      _fileOption.hasMatch(argument) ||
+      FileSystemEntity.typeSync(argument) != FileSystemEntityType.notFound);
+
+  static final _fileRead = RegExp(
+      r'`include|\$readmem|\$fopen|\$fscanf|\$fread|\$system|#include\s*"');
+
+  /// Whether [source] reads a file other than itself.
+  static bool reads(String source) => _fileRead.hasMatch(source);
+
+  static final _generationTime =
+      RegExp(r'^.*Generation time:.*$', multiLine: true);
+
+  /// [source] without the line saying when it was generated, which is the
+  /// one thing in it that differs between runs.
+  static String timeless(String source) =>
+      source.replaceAll(_generationTime, '');
+
+  static ResultStore _store(String tool) => ResultStore(tool);
+
+  /// What a run of [tool] identified by [parts] printed when it passed, or
+  /// null if it is not recorded as having passed.
+  static String? passed(String tool, List<String> parts) {
+    final result = _store(tool).lookup(parts.join('\x00'));
+    return result != null && result.passed ? result.output : null;
+  }
+
+  /// Records that the run of [tool] identified by [parts] passed, having
+  /// printed [output].
+  static void record(String tool, List<String> parts, {String output = ''}) =>
+      _store(tool).record(parts.join('\x00'), output: output);
 }
 
 /// A utility class for checking a collection of [Vector]s against
@@ -703,6 +769,50 @@ endmodule
         'endmodule',
       ].join('\n');
     }
+    final options = [
+      if (buildOnly) '--lint-only' else '--binary',
+      if (withTestbench) '--timing',
+      if (!buildOnly) ...[
+        '--assert',
+        '-j',
+        '1',
+        '-o',
+        'rohd_sim',
+      ],
+      if (dumpWaves) '--trace',
+      '-Wno-fatal',
+      '--top-module',
+      if (withTestbench) testbenchName else topModuleName,
+    ];
+    // The result depends on Verilator, the compiler it builds with, these
+    // options and the source. Waves and retained files are wanted for
+    // themselves, so those runs are always made.
+    final environment = Platform.environment;
+    final reusable = !dumpWaves &&
+        !dontDeleteTmpFiles &&
+        !_NativeResults.named(verilatorExtraArgs) &&
+        !_NativeResults.reads(verilog);
+    final identity = [
+      '${version.stdout}'.trim(),
+      if (!buildOnly)
+        _NativeResults.version(environment['CXX'] ?? 'c++', ['--version']) ??
+            '',
+      for (final name in ['CXX', 'CXXFLAGS', 'LDFLAGS', 'VERILATOR_ROOT'])
+        '$name=${environment[name] ?? ''}',
+      ...options,
+      ...verilatorExtraArgs,
+      _NativeResults.timeless(verilog),
+    ];
+    final printedBefore =
+        reusable ? _NativeResults.passed('verilator', identity) : null;
+    if (printedBefore != null) {
+      // What the run printed is shown again, so that reuse changes nothing
+      // a caller can see.
+      if (printedBefore.isNotEmpty) {
+        print(printedBefore);
+      }
+      return true;
+    }
     final directory = (Directory('tmp_test')..createSync(recursive: true))
         .createTempSync('verilator_')
         .absolute;
@@ -710,19 +820,7 @@ endmodule
       final source = File('${directory.path}/$topModuleName.sv')
         ..writeAsStringSync(verilog);
       final arguments = [
-        if (buildOnly) '--lint-only' else '--binary',
-        if (withTestbench) '--timing',
-        if (!buildOnly) ...[
-          '--assert',
-          '-j',
-          '1',
-          '-o',
-          'rohd_sim',
-        ],
-        if (dumpWaves) '--trace',
-        '-Wno-fatal',
-        '--top-module',
-        if (withTestbench) testbenchName else topModuleName,
+        ...options,
         '--Mdir',
         '${directory.path}/obj_dir',
         ...verilatorExtraArgs,
@@ -749,6 +847,9 @@ endmodule
         expect(simulation.stdout.toString(), contains(completionMarker),
             reason: 'Verilator simulation exited before completing the vectors.'
                 '\nCommand: $executable\n$output');
+      }
+      if (reusable) {
+        _NativeResults.record('verilator', identity, output: warnings);
       }
       return true;
     } finally {
@@ -1083,6 +1184,35 @@ endmodule
       'endmodule',
     ].join('\n');
 
+    // The result depends on Icarus, these options and the source. Waves and
+    // retained files are wanted for themselves, so those runs are always
+    // made.
+    final icarus = _NativeResults.version('iverilog', const ['-V']);
+    final reusable = icarus != null &&
+        !dumpWaves &&
+        !dontDeleteTmpFiles &&
+        !_NativeResults.named(iverilogExtraArgs) &&
+        !_NativeResults.reads(testbench);
+    final identity = [
+      icarus ?? '',
+      '-g2012',
+      ...iverilogExtraArgs,
+      'allowWarnings=$allowWarnings',
+      'buildOnly=$buildOnly',
+      _NativeResults.timeless(testbench),
+    ];
+    final printedBefore =
+        reusable ? _NativeResults.passed('icarus', identity) : null;
+    if (printedBefore != null) {
+      // What the run printed is shown again, so that reuse changes nothing
+      // a caller can see.
+      if (printedBefore.isNotEmpty) {
+        print(printedBefore);
+      }
+      return true;
+    }
+    final printed = <String>[];
+
     Directory(dir).createSync(recursive: true);
     bool printIfContentsAndCheckError(dynamic output) {
       final maskedOutput = output
@@ -1101,6 +1231,7 @@ endmodule
           .join('\n');
       if (maskedOutput.isNotEmpty) {
         print(maskedOutput);
+        printed.add(maskedOutput);
       }
 
       return output.toString().contains(RegExp(
@@ -1135,6 +1266,9 @@ endmodule
         }
       }
 
+      if (reusable) {
+        _NativeResults.record('icarus', identity, output: printed.join('\n'));
+      }
       return true;
     } finally {
       if (!dontDeleteTmpFiles) {

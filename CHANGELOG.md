@@ -1,5 +1,7 @@
 ## Unreleased
 
+- `SimCompare` checks in Icarus Verilog, Verilator and SystemC are now made again only when something they depend on has changed: a check that passed is recorded for each user against the tool's version, its options and the full generated source and vectors, under `ROHD_CACHE` (default `~/.cache/rohd`), and what it printed is printed again when it is reused. A failing check, and one asked for waves or to keep its files, is always made. Set `ROHD_IGNORE_CACHE=1` to make every check again.
+
 ### Waveform capture
 
 - Speed up waveform capture by formatting valid signal values without allocating a value per bit.

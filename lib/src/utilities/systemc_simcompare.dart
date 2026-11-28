@@ -227,7 +227,7 @@ class _SystemCSimCompare {
     );
     if (_compilationCache.containsKey(cacheKey)) {
       final cached = _compilationCache[cacheKey]!;
-      if (File(cached.binaryPath).existsSync()) {
+      if (!cached._isBuilt || File(cached.binaryPath).existsSync()) {
         return cached;
       }
       // Binary was removed; recompile.
@@ -469,61 +469,97 @@ int sc_main(int argc, char* argv[]) {
 
     final testbenchCode = tb.toString();
 
-    // Write and compile
-    const dir = 'tmp_test';
-    Directory(dir).createSync(recursive: true);
-    final compileDir = Directory(dir)
-        .createTempSync('${tempPrefix}_${generatedSystemC.hashCode}_');
-    final tmpCppFile = '${compileDir.path}/main.cpp';
-    final tmpOutput = '${compileDir.path}/sim';
-    File(tmpCppFile).writeAsStringSync(testbenchCode);
-
     // Detect C++ standard for this installation
     final cxxStd = toolchain.cxxStandard;
 
-    // Build precompiled header on first use
-    final pchDir = usePrecompiledHeader && !Platform.isMacOS
-        ? _ensurePch(
-            resolvedHome,
-            resolvedLib,
-            cxxStd,
-            cxxExecutable: cxxExecutable,
-          )
-        : null;
-    final pchArgs = pchDir != null ? ['-I$pchDir'] : <String>[];
-
-    final compileArgs = [
+    // What the compilation depends on: the compiler, the standard, the
+    // SystemC library and the source. A precompiled header changes how long
+    // it takes and not what it produces.
+    final identity = [
+      _NativeResults.version(cxxExecutable, const ['--version']) ??
+          cxxExecutable,
       '-std=$cxxStd',
-      '-pipe',
-      ...pchArgs,
-      '-I$resolvedHome',
-      '-o',
-      tmpOutput,
-      tmpCppFile,
-      '-L$resolvedLib',
-      if (Platform.isMacOS) '-Wl,-rpath,$resolvedLib',
-      '-lsystemc',
+      _libraryIdentity(resolvedLib),
+      _NativeResults.timeless(testbenchCode),
     ];
-    final compileResult = Process.runSync(cxxExecutable, compileArgs);
-    expect(
-      compileResult.exitCode,
-      0,
-      reason: 'SystemC compilation failed with $cxxExecutable '
-          '${compileArgs.join(' ')}:\n'
-          '${compileResult.stdout}\n${compileResult.stderr}',
-    );
+    final reusable = !_NativeResults.reads(testbenchCode);
+
+    ({String binaryPath, String cppFile}) compile() {
+      // Write and compile
+      const dir = 'tmp_test';
+      Directory(dir).createSync(recursive: true);
+      final compileDir = Directory(dir)
+          .createTempSync('${tempPrefix}_${generatedSystemC.hashCode}_');
+      final tmpCppFile = '${compileDir.path}/main.cpp';
+      final tmpOutput = '${compileDir.path}/sim';
+      File(tmpCppFile).writeAsStringSync(testbenchCode);
+
+      // Build precompiled header on first use
+      final pchDir = usePrecompiledHeader && !Platform.isMacOS
+          ? _ensurePch(
+              resolvedHome,
+              resolvedLib,
+              cxxStd,
+              cxxExecutable: cxxExecutable,
+            )
+          : null;
+      final pchArgs = pchDir != null ? ['-I$pchDir'] : <String>[];
+
+      final compileArgs = [
+        '-std=$cxxStd',
+        '-pipe',
+        ...pchArgs,
+        '-I$resolvedHome',
+        '-o',
+        tmpOutput,
+        tmpCppFile,
+        '-L$resolvedLib',
+        if (Platform.isMacOS) '-Wl,-rpath,$resolvedLib',
+        '-lsystemc',
+      ];
+      final compileResult = Process.runSync(cxxExecutable, compileArgs);
+      expect(
+        compileResult.exitCode,
+        0,
+        reason: 'SystemC compilation failed with $cxxExecutable '
+            '${compileArgs.join(' ')}:\n'
+            '${compileResult.stdout}\n${compileResult.stderr}',
+      );
+      if (reusable) {
+        _NativeResults.record('systemc', identity);
+      }
+      return (binaryPath: tmpOutput, cppFile: tmpCppFile);
+    }
 
     final exe = SystemCVectorExecutable._(
-      binaryPath: tmpOutput,
-      cppFile: tmpCppFile,
+      build: compile,
+      identity: identity,
+      reusable: reusable,
       scLib: resolvedLib,
       clockSignals: clockSignals,
       inputPorts: inputPorts,
       outputPorts: outputPorts,
       inOutPorts: inOutPorts,
     );
+    // A compilation recorded as having succeeded is left until its binary
+    // is needed, which it is not when the vectors run are recorded too.
+    if (!reusable || _NativeResults.passed('systemc', identity) == null) {
+      exe._ensureBuilt();
+    }
     _compilationCache[cacheKey] = exe;
     return exe;
+  }
+
+  /// Which SystemC library is installed at [scLib]: the file its shared
+  /// library resolves to, and its size.
+  static String _libraryIdentity(String scLib) {
+    try {
+      final library =
+          File(File('$scLib/libsystemc.so').resolveSymbolicLinksSync());
+      return '${library.uri.pathSegments.last} ${library.lengthSync()}';
+    } on FileSystemException {
+      return scLib;
+    }
   }
 
   /// Runs [vectors] against a pre-compiled [SystemCVectorExecutable].
@@ -545,11 +581,6 @@ int sc_main(int argc, char* argv[]) {
     SystemCVectorExecutable exe,
     List<Vector> vectors,
   ) {
-    if (!File(exe.binaryPath).existsSync()) {
-      return _SystemCVectorRunResult.failure(
-        'SystemC binary not found: ${exe.binaryPath}',
-      );
-    }
     if (vectors.any(
         (vector) => vector.inputValues.keys.any(exe.clockSignals.contains))) {
       throw ArgumentError('Explicit clock vectors require an executable built '
@@ -628,6 +659,21 @@ int sc_main(int argc, char* argv[]) {
       sb.writeln();
     }
 
+    // Running a binary that exists costs little; compiling it is what is
+    // worth avoiding. So a recorded run is used only while nothing has
+    // needed the binary, and a binary that has been built is always run.
+    final identity = [...exe._identity, sb.toString()];
+    if (!exe._isBuilt &&
+        exe._reusable &&
+        _NativeResults.passed('systemc', identity) != null) {
+      return const _SystemCVectorRunResult.success();
+    }
+    if (!File(exe.binaryPath).existsSync()) {
+      return _SystemCVectorRunResult.failure(
+        'SystemC binary not found: ${exe.binaryPath}',
+      );
+    }
+
     // Write vectors to a unique temp file, redirect as stdin.
     final stdinDir = Directory('tmp_test').createTempSync('sc_input_');
     final stdinFile = '${stdinDir.path}/input.txt';
@@ -666,6 +712,9 @@ int sc_main(int argc, char* argv[]) {
         'stdout:\n$stdout\n'
         'stderr:\n$stderr',
       );
+    }
+    if (exe._reusable) {
+      _NativeResults.record('systemc', identity);
     }
     return const _SystemCVectorRunResult.success();
   }
@@ -968,11 +1017,42 @@ int sc_main(int argc, char* argv[]) {
 /// Holds the compiled state of a native SystemC vector-testbench executable for
 /// reuse across tests.
 class SystemCVectorExecutable {
-  /// Path to the compiled binary.
-  final String binaryPath;
+  String? _binaryPath;
+  late String _cppFile;
 
-  /// Path to the generated C++ source.
-  final String cppFile;
+  /// Writes and compiles the source, giving where the results are.
+  final ({String binaryPath, String cppFile}) Function() _build;
+
+  /// What the compilation depends on; see `buildSystemCVectorExecutable`.
+  final List<String> _identity;
+
+  /// Whether results of this executable may be kept between runs.
+  final bool _reusable;
+
+  /// Whether the source has been compiled. It is left uncompiled while the
+  /// same compilation is recorded as having succeeded and nothing has asked
+  /// for the binary.
+  bool get _isBuilt => _binaryPath != null;
+
+  void _ensureBuilt() {
+    if (!_isBuilt) {
+      final built = _build();
+      _binaryPath = built.binaryPath;
+      _cppFile = built.cppFile;
+    }
+  }
+
+  /// Path to the compiled binary, compiling it if that has not been done.
+  String get binaryPath {
+    _ensureBuilt();
+    return _binaryPath!;
+  }
+
+  /// Path to the generated C++ source, written if that has not been done.
+  String get cppFile {
+    _ensureBuilt();
+    return _cppFile;
+  }
 
   /// Path to the SystemC library directory.
   final String scLib;
@@ -990,17 +1070,23 @@ class SystemCVectorExecutable {
   final Map<String, int> inOutPorts;
 
   SystemCVectorExecutable._({
-    required this.binaryPath,
-    required this.cppFile,
+    required ({String binaryPath, String cppFile}) Function() build,
+    required List<String> identity,
+    required bool reusable,
     required this.scLib,
     required this.clockSignals,
     required this.inputPorts,
     required this.outputPorts,
     required this.inOutPorts,
-  });
+  })  : _build = build,
+        _identity = identity,
+        _reusable = reusable;
 
   /// Deletes the compiled binary and source.
   void cleanup() {
+    if (!_isBuilt) {
+      return;
+    }
     void tryDelete(String path) {
       final f = File(path);
       if (f.existsSync()) {
