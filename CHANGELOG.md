@@ -1,6 +1,8 @@
 ## Unreleased
 
 - `SimCompare` checks in Icarus Verilog, Verilator and SystemC are now made again only when something they depend on has changed: a check that passed is recorded for each user against the tool's version, its options and the full generated source and vectors, under `ROHD_CACHE` (default `~/.cache/rohd`), and what it printed is printed again when it is reused. A failing check, and one asked for waves or to keep its files, is always made. Set `ROHD_IGNORE_CACHE=1` to make every check again.
+- Add `RecordedProcesses` (in `src/utilities`), a stand-in for `Process.run` on generated files in a scratch directory for tests that write, compile and run a harness by hand: a command that succeeded is run again only when the files, the commands before it or the tool have changed.
+- Fix generated SystemC differing from one run to the next for a module with more than one array put together from its elements: the methods that assemble them were written in an arbitrary order.
 
 ### Waveform capture
 
@@ -52,11 +54,6 @@
 - Generated SystemVerilog writes a reused slice inline at each use instead of declaring an intermediate signal, and connects array ports of several submodules fed by the same slices directly to the sliced signal.
 - Fix generated SystemVerilog chaining a select onto a part-select, such as `state[1:0][0]` for a bit of a rank-zero array's element, which Icarus and Verilator reject.
 - Fix generated SystemVerilog selecting a field of a one-bit array element, such as an array of single-bit structures, with an extra index that Icarus and Verilator reject.
-
-### Testing and tools
-
-- Add a public `rohd_test.dart` comparison API and select packed SystemVerilog automatically when Icarus lacks enum support.
-- Add cross-platform Dart entry points for root checks and tests, and remove Unix-only tool discovery from waveform tests.
 
 ## 0.7.7
 

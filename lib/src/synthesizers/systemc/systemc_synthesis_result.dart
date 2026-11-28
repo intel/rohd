@@ -489,7 +489,12 @@ class SystemCSynthesisResult extends SynthesisResult {
     for (final list in result.values) {
       list.sort((a, b) => a.index.compareTo(b.index));
     }
-    return result;
+
+    // The signals above come from a hash map, in an order that differs
+    // between runs, so the parents are put in order by name.
+    return {
+      for (final parent in result.keys.toList()..sort()) parent: result[parent]!
+    };
   }
 
   // ────────────────────────────────────────────────────────────────────

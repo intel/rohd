@@ -137,7 +137,36 @@ void _expectConsistentNames(
 
 // ── Tests ────────────────────────────────────────────────────────────
 
+/// Four arrays, each element of which a submodule drives, so that each
+/// array is put together from its elements by a method of its own.
+class _AssembledArrays extends Module {
+  _AssembledArrays(Logic a) : super(name: 'assembled') {
+    a = addInput('a', a, width: 8);
+    for (final name in ['p', 'q', 'r', 's']) {
+      final array = addOutputArray(name, dimensions: [2], elementWidth: 8);
+      for (final element in array.elements) {
+        element <= _Inner(a, a).output('y');
+      }
+    }
+  }
+}
+
 void main() {
+  test('the same module gives the same SystemC every time', () async {
+    final generated = <String>{};
+    for (var attempt = 0; attempt < 10; attempt++) {
+      final module = _AssembledArrays(Logic(width: 8));
+      await module.build();
+      generated.add(SynthBuilder(module, SystemCSynthesizer())
+          .synthesisResults
+          .firstWhere((result) => result.module == module)
+          .toSynthFileContents()
+          .map((file) => file.contents)
+          .join());
+    }
+    expect(generated, hasLength(1));
+  });
+
   group('SystemC vs SystemVerilog naming consistency', () {
     test('simple hierarchy - port and internal signal names match', () async {
       final mod = _Outer(Logic(width: 8), Logic(width: 8));
