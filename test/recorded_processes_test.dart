@@ -81,6 +81,12 @@ void main() {
     expect(runs(), 4);
   });
 
+  test('when ROHD generated a file does not run the commands again', () {
+    buildAndExecute(' * Generation time: yesterday\nmodule m; endmodule');
+    buildAndExecute(' * Generation time: today\nmodule m; endmodule');
+    expect(runs(), 2);
+  });
+
   test('a command not run is run when a later one needs what it wrote', () {
     expect(buildAndExecute('first'), 'first');
     expect(runs(), 2);

@@ -73,6 +73,14 @@ class ResultStore {
   /// made again: `ROHD_IGNORE_CACHE=1`. Results are still recorded.
   static bool get ignored => Platform.environment['ROHD_IGNORE_CACHE'] == '1';
 
+  static final _generationTime =
+      RegExp(r'^.*Generation time:.*$', multiLine: true);
+
+  /// [source] without the line in which ROHD says when it was generated,
+  /// which differs on every run and changes nothing a tool does.
+  static String timeless(String source) =>
+      source.replaceAll(_generationTime, '');
+
   /// A 64-bit hash of [text], as 16 hexadecimal digits. It names a record's
   /// file; the record holds the text itself, which is what is compared.
   static String hash(String text) {

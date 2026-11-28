@@ -296,13 +296,9 @@ class _NativeResults {
   /// Whether [source] reads a file other than itself.
   static bool reads(String source) => _fileRead.hasMatch(source);
 
-  static final _generationTime =
-      RegExp(r'^.*Generation time:.*$', multiLine: true);
-
   /// [source] without the line saying when it was generated, which is the
   /// one thing in it that differs between runs.
-  static String timeless(String source) =>
-      source.replaceAll(_generationTime, '');
+  static String timeless(String source) => ResultStore.timeless(source);
 
   static ResultStore _store(String tool) => ResultStore(tool);
 

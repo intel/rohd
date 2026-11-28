@@ -20,7 +20,8 @@ import 'package:rohd/src/utilities/result_store.dart';
 /// for every command given the files of [directory]. A command that exited
 /// with zero is recorded with what it printed, against:
 ///
-/// - the files in [directory] that the test wrote, by name and content;
+/// - the files in [directory] that the test wrote, by name and content,
+///   leaving out the line in which ROHD says when it generated a file;
 /// - every command run before it here, and the command itself;
 /// - the tool: the file its name resolves to, with its size and time of
 ///   modification;
@@ -130,7 +131,7 @@ class RecordedProcesses {
     for (final name in names) {
       buffer.writeln('--- file $name');
       try {
-        buffer.writeln(inputs[name]!.readAsStringSync());
+        buffer.writeln(ResultStore.timeless(inputs[name]!.readAsStringSync()));
       } on FileSystemException {
         // Not text: its bytes identify it.
         buffer.writeln(inputs[name]!.readAsBytesSync().join(','));
@@ -174,8 +175,8 @@ class RecordedProcesses {
   /// The input files now, each by a hash of its content.
   Map<String, String> _contents() => {
         for (final entry in _inputs().entries)
-          entry.key: ResultStore.hash(
-              String.fromCharCodes(entry.value.readAsBytesSync()))
+          entry.key: ResultStore.hash(ResultStore.timeless(
+              String.fromCharCodes(entry.value.readAsBytesSync())))
       };
 
   /// Runs the commands that were returned from the record, so that the
