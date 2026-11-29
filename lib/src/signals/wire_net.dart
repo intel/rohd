@@ -213,6 +213,10 @@ class _WireNetBlasted extends _Wire implements _WireNet {
   @override
   LogicValue get value => LogicValue.ofIterable(_wires.map((e) => e.value));
 
+  // The value is that of the wires for each bit, which change by themselves.
+  @override
+  bool get _valueIsDerived => true;
+
   @override
   LogicValue get _currentValue => throw UnsupportedError('Unnecessary');
 

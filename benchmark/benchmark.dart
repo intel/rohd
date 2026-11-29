@@ -9,6 +9,7 @@
 
 import 'byte_enable_benchmark.dart';
 import 'comb_guard_fanout_benchmark.dart';
+import 'idle_signals_benchmark.dart';
 import 'logic_value_of_benchmark.dart';
 import 'many_seq_and_comb_benchmark.dart' as many_seq_and_comb;
 import 'many_submodules_benchmark.dart';
@@ -25,4 +26,5 @@ void main() async {
   await CombGuardFanoutBenchmark().report();
   SsaDriverSearchBenchmark().report();
   await ManySubmodulesBenchmark().report();
+  await IdleSignalsBenchmark().report();
 }

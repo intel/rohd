@@ -17,6 +17,44 @@ void main() {
     await Simulator.reset();
   });
 
+  test('previous value is that at the start of the tick, changed or not',
+      () async {
+    // Set before any tick, and seen at the start of the first.
+    final steady = Logic(width: 4)..put(3);
+    final moving = Logic(width: 4)..put(1);
+    final net = LogicNet(width: 2)..put(1);
+    final late = <Logic>[];
+    expect(steady.previousValue, isNull);
+
+    final seen = <int, List<int?>>{};
+    void note(int time) => seen[time] = [
+          steady.previousValue?.toInt(),
+          moving.previousValue?.toInt(),
+          net.previousValue?.toInt(),
+          if (late.isNotEmpty) late.single.previousValue?.toInt(),
+        ];
+    Simulator.registerAction(10, () {
+      moving.put(2);
+      // Mid-tick: still what it was when the tick started.
+      note(10);
+    });
+    Simulator.registerAction(20, () {
+      note(20);
+      net.put(2);
+      late.add(Logic(width: 4)..put(7));
+    });
+    // Ticks in which nothing changes.
+    Simulator.registerAction(30, () => note(30));
+    Simulator.registerAction(40, () => note(40));
+    await Simulator.run();
+
+    expect(seen[10], [3, 1, 1]);
+    expect(seen[20], [3, 2, 1]);
+    // A signal made during a tick has none until the next.
+    expect(seen[30], [3, 2, 2, 7]);
+    expect(seen[40], [3, 2, 2, 7]);
+  });
+
   test('single changed multiple injections', () async {
     final a = Logic()..put(0);
 

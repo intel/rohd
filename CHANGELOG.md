@@ -1,3 +1,7 @@
+## Unreleased
+
+- The simulator no longer visits every signal in the program at the start of each tick to take its `previousValue`: only signals that are new or have changed since it was last taken are visited. A tick in a long clocked simulation cost time in proportion to every signal that had been built, including those of earlier tests in the same file.
+
 ## 0.7.6
 
 - Reject width-changing typed clones and allow typed output generators to be checked against an expected payload schema.
