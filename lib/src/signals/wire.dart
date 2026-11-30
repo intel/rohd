@@ -13,9 +13,28 @@ part of 'signals.dart';
 ///
 /// The registry keeps only weak references to wires so discarded elaborations
 /// cannot be retained by simulator-global stream subscriptions.
+///
+/// A wire's value before a tick is what it was at the start of the tick.
+/// Most wires do not change in most ticks, so only those whose value may
+/// differ from what was last taken are visited when a tick starts.
 class _WireLifecycle {
   static final List<WeakReference<_Wire>> _wires = [];
   static final List<WeakReference<_Wire>> _changedWires = [];
+
+  /// Wires whose value may differ from their pre-tick value: those that are
+  /// new or have changed since it was last taken.
+  static final List<WeakReference<_Wire>> _stale = [];
+
+  /// Wires whose value changes without their being told, and so is taken
+  /// every tick.
+  static final List<WeakReference<_Wire>> _derived = [];
+
+  /// The length of [_wires] at which wires that are gone are next dropped.
+  static int _pruneAt = 1024;
+
+  /// The length of [_stale] at which wires that are gone are next dropped,
+  /// so that it stays bounded in a program that never ticks.
+  static int _stalePruneAt = 1024;
 
   // Replaced and cancelled together when Simulator.reset replaces its streams.
   // ignore: cancel_subscriptions
@@ -27,8 +46,46 @@ class _WireLifecycle {
 
   /// Registers [wire] for pre-tick value snapshots.
   static void register(_Wire wire) {
-    _wires.add(WeakReference(wire));
+    if (_wires.length >= _pruneAt) {
+      _wires.removeWhere((reference) {
+        final wire = reference.target;
+        return wire == null || !wire._lifecycleActive;
+      });
+      _pruneAt = _wires.length < 512 ? 1024 : 2 * _wires.length;
+    }
+    _wires.add(wire._self);
+    if (wire._valueIsDerived) {
+      _derived.add(wire._self);
+    } else {
+      wire._noteValueMayDiffer();
+    }
     _ensureSubscriptions();
+  }
+
+  /// Has the pre-tick value of [wire] taken at the next tick.
+  static void noteValueMayDiffer(_Wire wire) {
+    if (_stale.length >= _stalePruneAt) {
+      _stale.removeWhere((reference) => reference.target == null);
+      _stalePruneAt = _stale.length < 512 ? 1024 : 2 * _stale.length;
+    }
+    _stale.add(wire._self);
+  }
+
+  /// Takes the pre-tick value of every wire whose value may differ from it.
+  static void _takePreTickValues() {
+    for (final reference in _stale) {
+      final wire = reference.target;
+      if (wire != null) {
+        wire._preTickValueIsStale = false;
+        if (wire._lifecycleActive) {
+          wire._preTickValue = wire.value;
+        }
+      }
+    }
+    _stale.clear();
+    _forEachLiveWire(_derived, (wire) {
+      wire._preTickValue = wire.value;
+    });
   }
 
   /// Registers [wire] to emit changed events at the end of each tick.
@@ -38,9 +95,7 @@ class _WireLifecycle {
 
   static void _ensureSubscriptions() {
     _preTickSubscription ??= Simulator.preTick.listen((_) {
-      _forEachLiveWire(_wires, (wire) {
-        wire._preTickValue = wire.value;
-      });
+      _takePreTickValues();
     });
     _postTickSubscription ??= Simulator.postTick.listen((_) {
       _forEachLiveWire(_changedWires, (wire) {
@@ -96,6 +151,25 @@ class _Wire {
   _Wire({required this.width})
       : _currentValue = LogicValue.filled(width, LogicValue.z) {
     _WireLifecycle.register(this);
+  }
+
+  /// The one weak reference to this wire that the lifecycle lists hold.
+  late final WeakReference<_Wire> _self = WeakReference(this);
+
+  /// Whether [value] may differ from [_preTickValue], in which case this
+  /// wire is among those whose pre-tick value is taken at the next tick.
+  bool _preTickValueIsStale = false;
+
+  /// Whether [value] can change without [_updateValue] being called on this
+  /// wire.
+  bool get _valueIsDerived => false;
+
+  /// Has the pre-tick value of this wire taken at the next tick.
+  void _noteValueMayDiffer() {
+    if (!_preTickValueIsStale) {
+      _preTickValueIsStale = true;
+      _WireLifecycle.noteValueMayDiffer(this);
+    }
   }
 
   /// The current active value of this signal.
@@ -365,6 +439,7 @@ class _Wire {
 
     // sends out a glitch if the value deposited has changed
     if (value != prevValue) {
+      _noteValueMayDiffer();
       _isPutting = true;
       _glitchController.add(LogicValueChanged(value, prevValue));
       _isPutting = false;
