@@ -184,6 +184,20 @@ class IntegerPowerModule extends Module {
   }
 }
 
+/// One-bit arithmetic, which C++ evaluates on promoted `bool` operands.
+class OneBitArithmeticModule extends Module {
+  OneBitArithmeticModule(Logic a, Logic b)
+      : super(name: 'OneBitArithmeticModule') {
+    a = addInput('a', a);
+    b = addInput('b', b);
+    final add = Add(a, b);
+    addOutput('sum') <= add.sum;
+    addOutput('carry') <= add.carry;
+    addOutput('difference') <= a - b;
+    addOutput('product') <= a * b;
+  }
+}
+
 class ShiftBoundaryModule extends Module {
   ShiftBoundaryModule(Logic data, Logic amount)
       : super(name: 'ShiftBoundaryModule') {
@@ -270,6 +284,24 @@ void main() {
           {'base': 3, 'exponent': 34},
           {'result': BigInt.from(3).pow(34)},
         ),
+      ]);
+    });
+
+    test('one-bit arithmetic wraps modulo two', () async {
+      final mod = OneBitArithmeticModule(Logic(), Logic());
+      await mod.build();
+
+      SimCompare.checkSystemCVector(mod, [
+        for (final (a, b) in [(0, 0), (0, 1), (1, 0), (1, 1)])
+          Vector({
+            'a': a,
+            'b': b
+          }, {
+            'sum': (a + b) % 2,
+            'carry': (a + b) ~/ 2,
+            'difference': (a - b) % 2,
+            'product': a * b,
+          }),
       ]);
     });
 

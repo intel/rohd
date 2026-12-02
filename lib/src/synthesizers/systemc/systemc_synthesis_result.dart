@@ -665,7 +665,10 @@ class SystemCSynthesisResult extends SynthesisResult {
           final dst = _scName(entry.value.name);
           destinations.add(dst);
           if (portName == sumPortName) {
-            bodyLines.add('    $dst = ${vals[0]} + ${vals[1]};');
+            // One-bit values are C++ `bool`s, whose `+` promotes to `int`
+            // and converts back without wrapping; their modulo-2 sum is XOR.
+            final op = m.width == 1 ? '^' : '+';
+            bodyLines.add('    $dst = ${vals[0]} $op ${vals[1]};');
           } else {
             // carry: high bit of (width+1)-bit addition
             final w = m.width;
