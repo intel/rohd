@@ -68,9 +68,17 @@ run_case 0 --skip-tests
 unset FAIL_STEP
 
 rm "$FIXTURE/bin/verilator"
-export IVERILOG_STATUS=1 ROHD_REQUIRE_VERILATOR=1
+export IVERILOG_STATUS=1
 run_case 0 --skip-tests
 [[ "$(cat "$CHECK_LOG")" == "$COMMON_STEPS"$'\ncleanup_systemc_tmp.sh\ncheck_tmp_test.sh' ]]
+run_case 0
+[[ "$(cat "$CHECK_LOG")" == "$COMMON_STEPS"$'\niverilog\nrun_tests.sh\ncleanup_systemc_tmp.sh\ncheck_tmp_test.sh' ]]
+grep -Fq 'Icarus Verilog not found' "$FIXTURE/output"
+export ROHD_REQUIRE_IVERILOG=1
+run_case 1
+[[ "$(cat "$CHECK_LOG")" == "$COMMON_STEPS"$'\niverilog' ]]
+unset ROHD_REQUIRE_IVERILOG
+export ROHD_REQUIRE_VERILATOR=1
 run_case 1
 [[ "$(cat "$CHECK_LOG")" == "$COMMON_STEPS"$'\niverilog' ]]
 unset IVERILOG_STATUS ROHD_REQUIRE_VERILATOR

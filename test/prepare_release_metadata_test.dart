@@ -31,7 +31,7 @@ void main() {
   String read(String path) => File('${fixture.path}/$path').readAsStringSync();
 
   ProcessResult run(List<String> arguments) => Process.runSync(
-        Platform.resolvedExecutable,
+        'dart',
         [
           '--packages=$packageConfig',
           '${fixture.path}/tool/release/prepare_release_metadata.dart',

@@ -15,6 +15,15 @@
 
 set -euo pipefail
 
+if [ "$(uname -s)" = Darwin ]; then
+  if ! command -v brew >/dev/null 2>&1; then
+    echo 'Homebrew is required to install SystemC on macOS: https://brew.sh/' >&2
+    exit 1
+  fi
+  brew install systemc
+  exit 0
+fi
+
 SYSTEMC_VERSION="${SYSTEMC_VERSION:-3.0.2}"
 INSTALL_PREFIX="${SYSTEMC_INSTALL_PREFIX:-/opt/systemc}"
 

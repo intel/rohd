@@ -49,7 +49,6 @@ abstract class LogicValue implements Comparable<LogicValue> {
 
   /// Converts `bool` [value] to a valid [LogicValue] with 1 bits either
   /// one or zero.
-  // ignore: avoid_positional_boolean_parameters
   static LogicValue ofBool(bool value) => value ? one : zero;
 
   /// Converts `int` [value] to a valid [LogicValue] with [width] number

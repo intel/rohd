@@ -94,7 +94,11 @@ cat > "$FIXTURE/bin/flutter" <<'EOF'
 set -euo pipefail
 if [[ "$1" == build ]]; then
   mkdir -p build/web/canvaskit
-  printf '<html><head></head><body></body></html>\n' > build/web/index.html
+  if [[ "${TEST_MISSING_HEAD:-0}" == 1 ]]; then
+    printf '<html><body></body></html>\n' > build/web/index.html
+  else
+    printf '<html><head><script src="original.js"></script></head><body></body></html>\n' > build/web/index.html
+  fi
   touch build/web/canvaskit/canvaskit.js build/web/canvaskit/canvaskit.wasm
 fi
 EOF
@@ -107,10 +111,18 @@ touch "$BUILD_REPO/rohd_devtools_extension/web/dart_wellen/wellen_bridge.js" \
   cd "$BUILD_REPO"
   PATH="$FIXTURE/bin:$PATH" bash tool/gh_actions/devtool/install_devtools.sh
 )
-grep -Fq 'if(window.parent===window){window.location.replace("https://intel.github.io/rohd/rohd-live-debugger/")}' \
+grep -Fq '<head><script>if(window.parent===window){window.location.replace("https://intel.github.io/rohd/rohd-live-debugger/")}</script><script src="original.js">' \
   "$BUILD_REPO/packages/rohd_live_debugger/extension/devtools/build/index.html"
 cmp "$REPO_ROOT/packages/rohd_live_debugger/extension/devtools/config.yaml" \
   "$BUILD_REPO/packages/rohd_live_debugger/extension/devtools/config.yaml"
 [[ "$(awk '/^version: / {print $2}' "$REPO_ROOT/packages/rohd_live_debugger/extension/devtools/config.yaml")" == \
   "$(awk '/^version: / {split($2, version, /[+]/); print version[1]}' "$REPO_ROOT/rohd_devtools_extension/pubspec.yaml")" ]]
 echo 'Standalone debugger redirect points to the hosted application.'
+
+if (cd "$BUILD_REPO" && TEST_MISSING_HEAD=1 PATH="$FIXTURE/bin:$PATH" \
+  bash tool/gh_actions/devtool/install_devtools.sh > "$FIXTURE/output" 2>&1); then
+  echo 'An index without a head unexpectedly passed installation.' >&2
+  exit 1
+fi
+grep -Fq 'Expected <head> in ' "$FIXTURE/output"
+echo 'Missing head is reported as an error.'

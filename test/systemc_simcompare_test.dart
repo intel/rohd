@@ -14,6 +14,7 @@ import 'dart:io';
 
 import 'package:rohd/rohd.dart';
 import 'package:rohd/src/utilities/simcompare.dart';
+import 'package:rohd/src/utilities/systemc_toolchain.dart';
 import 'package:test/test.dart';
 
 import 'systemc_test_utils.dart';
@@ -558,26 +559,13 @@ void main() {
         return;
       }
 
-      final systemcHome = [
-        '/opt/systemc/include',
-        '/usr/include',
-      ].firstWhere(
-        (path) => File('$path/systemc.h').existsSync(),
-        orElse: () => '',
-      );
-      expect(systemcHome, isNotEmpty);
+      final toolchain = SystemCToolchain.find()!;
 
       final tempDir =
           Directory('tmp_test').createTempSync('systemc_first_driven_edge_');
       final source = File('${tempDir.path}/first_edge.cpp');
       final executable = '${tempDir.path}/first_edge';
       try {
-        final apiSymbols = Process.runSync(
-          'nm',
-          ['-D', '${vectorExecutable.scLib}/libsystemc.so'],
-        ).stdout.toString();
-        final cxxStandard =
-            apiSymbols.contains('cxx202002L') ? 'c++20' : 'c++17';
         source.writeAsStringSync('''
 #include <systemc.h>
 
@@ -612,10 +600,11 @@ int sc_main(int, char*[]) {
         final compile = Process.runSync(
           'g++',
           [
-            '-std=$cxxStandard',
-            '-I$systemcHome',
+            '-std=${toolchain.cxxStandard}',
+            '-I${toolchain.include}',
             source.path,
             '-L${vectorExecutable.scLib}',
+            if (Platform.isMacOS) '-Wl,-rpath,${vectorExecutable.scLib}',
             '-lsystemc',
             '-o',
             executable,
@@ -632,7 +621,10 @@ int sc_main(int, char*[]) {
           executable,
           const [],
           environment: {
-            'LD_LIBRARY_PATH': vectorExecutable.scLib,
+            if (Platform.isMacOS)
+              'DYLD_LIBRARY_PATH': vectorExecutable.scLib
+            else
+              'LD_LIBRARY_PATH': vectorExecutable.scLib,
             'SC_COPYRIGHT_MESSAGE': 'DISABLE',
           },
         );

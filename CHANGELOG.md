@@ -1,6 +1,13 @@
 ## Unreleased
 
 - Generated SystemC computes a one-bit sum modulo two. It added one-bit values as C++ `bool`s, so `1 + 1` produced 1 instead of 0, disagreeing with simulation and SystemVerilog.
+- Keep optional-tool skip output quiet and run Dart subprocesses correctly under Flutter tests.
+- Add macOS Homebrew installers and SystemC toolchain discovery for optional simulator checks.
+
+- Fix generated vector testbenches for output-only net structures and avoid interrupting compact test progress when optional simulators are skipped.
+- Reduce repeated Verilator and SystemC setup messages while retaining skipped-test counts and failure diagnostics.
+- Support installing Node.js 24 on macOS with Homebrew and document Node-platform setup.
+- Make Icarus Verilog optional for local tests, allow disabling an incompatible installation, and document quieter runs without Verilator-tagged tests.
 - The simulator no longer visits every signal in the program at the start of each tick to take its `previousValue`: only signals that are new or have changed since it was last taken are visited. A tick in a long clocked simulation cost time in proportion to every signal that had been built, including those of earlier tests in the same file.
 
 ## 0.7.6

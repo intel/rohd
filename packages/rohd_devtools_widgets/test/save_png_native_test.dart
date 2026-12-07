@@ -30,7 +30,8 @@ void main() {
       'capture.png',
     );
 
-    expect(savedPath, '${tempDirectory.path}/capture.png');
+    expect(
+        savedPath, '${await tempDirectory.resolveSymbolicLinks()}/capture.png');
     expect(await File(savedPath!).readAsBytes(), [1, 2, 3, 4]);
   });
 }

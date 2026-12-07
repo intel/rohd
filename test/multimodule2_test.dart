@@ -1,4 +1,4 @@
-// Copyright (C) 2021-2023 Intel Corporation
+// Copyright (C) 2021-2026 Intel Corporation
 // SPDX-License-Identifier: BSD-3-Clause
 //
 // multimodule2_test.dart
@@ -80,8 +80,7 @@ void main() {
         Vector({'sig': 1}, {'sig_sync': 1}),
       ];
       await SimCompare.checkFunctionalVector(ftm, vectors);
-      final simResult = SimCompare.iverilogVector(ftm, vectors);
-      expect(simResult, equals(true));
+      SimCompare.checkIverilogVector(ftm, vectors);
     });
     test('multimodules2 with enable', () async {
       final ftm = TopModule(Logic(), en: Logic());
@@ -105,8 +104,7 @@ void main() {
         Vector({'sig': 1, 'en': 1}, {'sig_sync': 0}),
       ];
       await SimCompare.checkFunctionalVector(ftm, vectors);
-      final simResult = SimCompare.iverilogVector(ftm, vectors);
-      expect(simResult, equals(true));
+      SimCompare.checkIverilogVector(ftm, vectors);
     });
   });
 }

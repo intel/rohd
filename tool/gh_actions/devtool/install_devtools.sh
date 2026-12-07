@@ -76,6 +76,14 @@ fi
 # Inject a redirect as the very first <script> in <head>.
 # When loaded outside a DevTools iframe, open the hosted standalone debugger.
 echo "  Injecting head-of-page redirect for non-iframe access..."
-sed -i 's|<head>|<head>\n  <script>if(window.parent===window){window.location.replace("https://intel.github.io/rohd/rohd-live-debugger/")}</script>|' "$DEST/build/index.html"
+if ! grep -Fq '<head>' "$DEST/build/index.html"; then
+  echo "  Expected <head> in $DEST/build/index.html" >&2
+  exit 1
+fi
+index_tmp="$(mktemp "$DEST/build/index.html.XXXXXX")"
+trap 'rm -f "$index_tmp"' EXIT
+sed 's|<head>|<head><script>if(window.parent===window){window.location.replace("https://intel.github.io/rohd/rohd-live-debugger/")}</script>|' \
+  "$DEST/build/index.html" > "$index_tmp"
+mv "$index_tmp" "$DEST/build/index.html"
 
 echo "  Extension deployed to $DEST/ (web assets in $DEST/build/)"

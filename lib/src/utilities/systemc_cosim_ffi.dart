@@ -16,6 +16,7 @@ import 'package:rohd/rohd.dart';
 import 'package:rohd/src/synthesizers/systemc/systemc_synthesis_result.dart';
 import 'package:rohd/src/utilities/simcompare.dart';
 import 'package:rohd/src/utilities/synchronous_propagator.dart';
+import 'package:rohd/src/utilities/systemc_toolchain.dart';
 import 'package:rohd/src/utilities/web.dart';
 import 'package:test/test.dart';
 
@@ -223,7 +224,7 @@ class SystemCFfiCosim {
     String? systemcHome,
     String? systemcLib,
     bool? requireTool,
-    void Function(String) onSkip = markTestSkipped,
+    void Function(String) onSkip = markOptionalToolTestSkipped,
   }) async {
     if (kIsWeb) {
       onSkip('SystemC FFI co-simulation requires the Dart VM.');
@@ -269,7 +270,7 @@ class SystemCFfiCosim {
     String? systemcHome,
     String? systemcLib,
     bool? requireTool,
-    void Function(String) onSkip = markTestSkipped,
+    void Function(String) onSkip = markOptionalToolTestSkipped,
   }) async {
     if (kIsWeb) {
       onSkip('SystemC FFI co-simulation requires the Dart VM.');
@@ -306,18 +307,22 @@ class SystemCFfiCosim {
     onSkip(message);
   }
 
-  /// Compiles the SystemC wrapper to .so and loads it.
-  /// Uses a static cache to avoid re-loading the same .so (which would
+  /// Compiles the SystemC wrapper to a shared library and loads it.
+  /// Uses a static cache to avoid re-loading the same library (which would
   /// crash SystemC's singleton kernel with E113).
   bool _compileAndLoad({
     required String systemcHome,
     required String systemcLib,
   }) {
-    final resolvedHome = _resolveHome(systemcHome);
-    final resolvedLib = _resolveLib(systemcLib);
-    if (resolvedHome == null || resolvedLib == null) {
+    final toolchain = SystemCToolchain.find(
+      include: systemcHome,
+      lib: systemcLib,
+    );
+    if (toolchain == null) {
       return false;
     }
+    final resolvedHome = toolchain.include;
+    final resolvedLib = toolchain.lib;
 
     // Collect port widths — treat clocks as regular 1-bit inputs driven
     // manually via sc_signal<bool> (avoids sc_clock phase alignment issues
@@ -361,7 +366,8 @@ class SystemCFfiCosim {
     Directory(dir).createSync(recursive: true);
     final cacheKey = uniqueName;
     final cppFile = '$dir/cosim_ffi_$cacheKey.cpp';
-    _soPath = '$dir/libcosim_ffi_$cacheKey.so';
+    _soPath =
+        '$dir/libcosim_ffi_$cacheKey.${Platform.isMacOS ? 'dylib' : 'so'}';
 
     // Check cache — if already loaded in this process, reuse it
     if (_loadedLibs.containsKey(cacheKey)) {
@@ -395,7 +401,7 @@ class SystemCFfiCosim {
     if (!File(_soPath!).existsSync()) {
       File(cppFile).writeAsStringSync(wrapperSrc);
 
-      final cxxStd = _detectCxxStd(resolvedLib);
+      final cxxStd = toolchain.cxxStandard;
       final result = Process.runSync('g++', [
         '-std=$cxxStd',
         '-shared',
@@ -433,7 +439,7 @@ class SystemCFfiCosim {
     }
 
     // Load the shared library
-    _lib = DynamicLibrary.open(_soPath!);
+    _lib = DynamicLibrary.open(File(_soPath!).absolute.path);
 
     // Bind function pointers
     final create = _lib!.lookupFunction<Pointer<Void> Function(Pointer<Char>),
@@ -1015,57 +1021,6 @@ class SystemCFfiCosim {
       i++;
     }
     return utf8.decode(bytes);
-  }
-
-  // ══════════════════════════════════════════════════════════════════════
-  // SystemC Path Resolution (mirrors SimCompare)
-  // ══════════════════════════════════════════════════════════════════════
-
-  static const _defaultHome = '/opt/systemc/include';
-  static const _defaultLib = '/opt/systemc/lib';
-  static const _packageHome = '/usr/include';
-  static const _packageLib = '/usr/lib/x86_64-linux-gnu';
-
-  static String? _resolveHome(String scHome) {
-    if (scHome.isNotEmpty) {
-      return Directory(scHome).existsSync() ? scHome : null;
-    }
-    for (final home in [_defaultHome, _packageHome]) {
-      if (Directory(home).existsSync()) {
-        return home;
-      }
-    }
-    return null;
-  }
-
-  static String? _resolveLib(String scLib) {
-    if (scLib.isNotEmpty) {
-      return File('$scLib/libsystemc.so').existsSync() ? scLib : null;
-    }
-    for (final lib in [_defaultLib, _packageLib]) {
-      if (File('$lib/libsystemc.so').existsSync()) {
-        return lib;
-      }
-    }
-    return null;
-  }
-
-  static String _detectCxxStd(String scLib) {
-    try {
-      final r = Process.runSync('nm', ['-D', '$scLib/libsystemc.so']);
-      if (r.exitCode == 0) {
-        final out = r.stdout as String;
-        if (out.contains('cxx202002L')) {
-          return 'c++20';
-        }
-        if (out.contains('cxx201703L')) {
-          return 'c++17';
-        }
-      }
-    } on Object {
-      // ignore
-    }
-    return 'c++20';
   }
 }
 

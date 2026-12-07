@@ -98,8 +98,7 @@ Future<void> moduleTest(Counter mod) async {
     Vector({'en': 0, 'reset': 0}, {'val': 5}),
   ];
   await SimCompare.checkFunctionalVector(mod, vectors);
-  final simResult = SimCompare.iverilogVector(mod, vectors);
-  expect(simResult, equals(true));
+  SimCompare.checkIverilogVector(mod, vectors);
 }
 
 void main() {
@@ -138,8 +137,7 @@ void main() {
       Vector({'en': 0, 'reset': 0}, {'val': 8}),
     ];
     await SimCompare.checkFunctionalVector(mod, vectors);
-    final simResult = SimCompare.iverilogVector(mod, vectors);
-    expect(simResult, equals(true));
+    SimCompare.checkIverilogVector(mod, vectors);
   });
 
   test('interface ports dont get doubled up', () async {

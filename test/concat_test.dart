@@ -251,8 +251,7 @@ void main() {
         Vector({'a': 0xAA}, {}),
       ];
       await SimCompare.checkFunctionalVector(mod, vectors);
-      final simResult = SimCompare.iverilogVector(mod, vectors);
-      expect(simResult, equals(true));
+      SimCompare.checkIverilogVector(mod, vectors);
     });
 
     test('single element concat has no bit range annotations', () async {
@@ -276,8 +275,7 @@ void main() {
         Vector({'a': 0xFF}, {'b': 0xFF}),
       ];
       await SimCompare.checkFunctionalVector(mod, vectors);
-      final simResult = SimCompare.iverilogVector(mod, vectors);
-      expect(simResult, equals(true));
+      SimCompare.checkIverilogVector(mod, vectors);
     });
 
     test('all single-bit elements with aligned annotations', () async {
@@ -307,8 +305,7 @@ void main() {
             {'b': bin('01110')}),
       ];
       await SimCompare.checkFunctionalVector(mod, vectors);
-      final simResult = SimCompare.iverilogVector(mod, vectors);
-      expect(simResult, equals(true));
+      SimCompare.checkIverilogVector(mod, vectors);
     });
 
     test('nested concats with proper annotations', () async {
@@ -327,8 +324,7 @@ void main() {
         Vector({'a': 0x3, 'b': 0x7}, {}),
       ];
       await SimCompare.checkFunctionalVector(mod, vectors);
-      final simResult = SimCompare.iverilogVector(mod, vectors);
-      expect(simResult, equals(true));
+      SimCompare.checkIverilogVector(mod, vectors);
     });
 
     test('concat inlined in expressions maintains annotations', () async {
@@ -347,8 +343,7 @@ void main() {
         Vector({'a': 0x3, 'b': 0xC}, {'out': 0x3C}),
       ];
       await SimCompare.checkFunctionalVector(mod, vectors);
-      final simResult = SimCompare.iverilogVector(mod, vectors);
-      expect(simResult, equals(true));
+      SimCompare.checkIverilogVector(mod, vectors);
     });
 
     test('varied width elements have properly aligned annotations', () async {
@@ -385,8 +380,7 @@ void main() {
         Vector({'a': 1, 'b': 0x123, 'c': 0x5, 'd': 0x42, 'e': 0x7F}, {}),
       ];
       await SimCompare.checkFunctionalVector(mod, vectors);
-      final simResult = SimCompare.iverilogVector(mod, vectors);
-      expect(simResult, equals(true));
+      SimCompare.checkIverilogVector(mod, vectors);
     });
 
     test('alignment with different digit widths', () async {
@@ -427,8 +421,7 @@ void main() {
         }),
       ];
       await SimCompare.checkFunctionalVector(largeModule, vectors);
-      final simResult = SimCompare.iverilogVector(largeModule, vectors);
-      expect(simResult, equals(true));
+      SimCompare.checkIverilogVector(largeModule, vectors);
     });
   });
 
@@ -452,8 +445,7 @@ void main() {
           }),
       ];
       await SimCompare.checkFunctionalVector(mod, vectors);
-      final simResult = SimCompare.iverilogVector(mod, vectors);
-      expect(simResult, equals(true));
+      SimCompare.checkIverilogVector(mod, vectors);
     });
 
     test('omits braces when the whole concat collapses to one slice', () async {
@@ -471,8 +463,7 @@ void main() {
           Vector({'a': value}, {'out': (value >> 5) & 0x7}),
       ];
       await SimCompare.checkFunctionalVector(mod, vectors);
-      final simResult = SimCompare.iverilogVector(mod, vectors);
-      expect(simResult, equals(true));
+      SimCompare.checkIverilogVector(mod, vectors);
     });
 
     test('does not collapse ascending bit selects', () async {
@@ -498,8 +489,7 @@ void main() {
           }),
       ];
       await SimCompare.checkFunctionalVector(mod, vectors);
-      final simResult = SimCompare.iverilogVector(mod, vectors);
-      expect(simResult, equals(true));
+      SimCompare.checkIverilogVector(mod, vectors);
     });
 
     test('collapses nested concat internals but not across the nested range',
@@ -518,8 +508,7 @@ void main() {
           Vector({'a': value}, {'out': (value >> 3) & 0x1f}),
       ];
       await SimCompare.checkFunctionalVector(mod, vectors);
-      final simResult = SimCompare.iverilogVector(mod, vectors);
-      expect(simResult, equals(true));
+      SimCompare.checkIverilogVector(mod, vectors);
     });
 
     test('does not re-collapse adjacent range operands', () async {
@@ -537,8 +526,7 @@ void main() {
           Vector({'a': value}, {'out': value & 0x3f}),
       ];
       await SimCompare.checkFunctionalVector(mod, vectors);
-      final simResult = SimCompare.iverilogVector(mod, vectors);
-      expect(simResult, equals(true));
+      SimCompare.checkIverilogVector(mod, vectors);
     });
 
     test('collapses packed array element bit selects within each element',
@@ -557,8 +545,7 @@ void main() {
           Vector({'arr': value}, {'out': value}),
       ];
       await SimCompare.checkFunctionalVector(mod, vectors);
-      final simResult = SimCompare.iverilogVector(mod, vectors);
-      expect(simResult, equals(true));
+      SimCompare.checkIverilogVector(mod, vectors);
     });
 
     test('does not collapse unpacked array element selects', () async {
@@ -722,8 +709,7 @@ a  /*  7:0 */
         Vector({'a': 1}, {'b': bin('0111')}),
       ];
       await SimCompare.checkFunctionalVector(mod, vectors);
-      final simResult = SimCompare.iverilogVector(mod, vectors);
-      expect(simResult, equals(true));
+      SimCompare.checkIverilogVector(mod, vectors);
     });
 
     test('const 0-width concat', () async {
@@ -734,8 +720,7 @@ a  /*  7:0 */
         Vector({}, {'b': bin('011')}),
       ];
       await SimCompare.checkFunctionalVector(mod, vectors);
-      final simResult = SimCompare.iverilogVector(mod, vectors);
-      expect(simResult, equals(true));
+      SimCompare.checkIverilogVector(mod, vectors);
     });
   });
 
@@ -766,7 +751,6 @@ a  /*  7:0 */
       Vector({'a': 1}, {'b': bin('1')}),
     ];
     await SimCompare.checkFunctionalVector(mod, vectors);
-    final simResult = SimCompare.iverilogVector(mod, vectors);
-    expect(simResult, equals(true));
+    SimCompare.checkIverilogVector(mod, vectors);
   });
 }

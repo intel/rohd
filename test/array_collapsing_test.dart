@@ -4363,6 +4363,7 @@ void main() {
   });
 
   group('flat net bus collapsing', () {
+    // Cleared BusSubset instances can claim names before surviving signals.
     test('cleared bus subsets do not claim better surviving basenames',
         () async {
       final mod = WholeNetBusCollapseNamingCollision();
@@ -4374,10 +4375,7 @@ void main() {
       expect(topBody, contains('logic bussubset;'));
       expect(topBody, isNot(contains('bussubset_')));
       expect(topBody, contains('.data(({'));
-    },
-        skip: 'Known issue: BusSubset instances that are later cleared by '
-            'whole-net-bus collapse can still claim names before surviving '
-            'signals.');
+    }, skip: true);
 
     // Case A: a flat net bus tied bit-by-bit to individual nets and passed as a
     // whole to a child inout port collapses into a single inline concatenation

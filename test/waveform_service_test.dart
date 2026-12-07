@@ -447,10 +447,7 @@ void main() {
         reason: 'the inverted output must match the later input transition');
 
     File(fstPath).deleteSync();
-  },
-      skip: Process.runSync('which', ['fst2vcd']).exitCode != 0
-          ? 'fst2vcd is not installed'
-          : false);
+  }, skip: Process.runSync('which', ['fst2vcd']).exitCode != 0);
 
   test('streams VCD signal values to WaveformDataService', () async {
     final a = Logic(name: 'a');

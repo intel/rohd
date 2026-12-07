@@ -13,12 +13,6 @@
 part of 'simcompare.dart';
 
 class _SystemCSimCompare {
-  /// The default SystemC installation path (Accellera).
-  static const _systemCDefaultHome = '/opt/systemc/include';
-  static const _systemCDefaultLib = '/opt/systemc/lib';
-  static const _systemCPackageHome = '/usr/include';
-  static const _systemCPackageLib = '/usr/lib/x86_64-linux-gnu';
-
   /// Cache of compiled SystemC vector-testbench executables keyed by generated
   /// code hash.
   static final _compilationCache = <int, SystemCVectorExecutable>{};
@@ -111,28 +105,6 @@ class _SystemCSimCompare {
     return pchDir;
   }
 
-  /// Resolves SystemC home/lib paths. If explicit paths are given, uses them.
-  /// Otherwise uses the Accellera or Ubuntu package install paths.
-  static (String?, String?) _resolveSystemCPaths(String scHome, String scLib) {
-    if (scHome.isNotEmpty && scLib.isNotEmpty) {
-      if (Directory(scHome).existsSync() &&
-          File('$scLib/libsystemc.so').existsSync()) {
-        return (scHome, scLib);
-      }
-      return (null, null);
-    }
-    for (final (home, lib) in [
-      (_systemCDefaultHome, _systemCDefaultLib),
-      (_systemCPackageHome, _systemCPackageLib),
-    ]) {
-      if (Directory(home).existsSync() &&
-          File('$lib/libsystemc.so').existsSync()) {
-        return (home, lib);
-      }
-    }
-    return (null, null);
-  }
-
   static bool _systemCIsRequired(bool? requireTool) =>
       requireTool ?? Platform.environment['ROHD_REQUIRE_SYSTEMC'] == '1';
 
@@ -145,26 +117,6 @@ class _SystemCSimCompare {
       fail(message);
     }
     onSkip(message);
-  }
-
-  /// Detects the C++ standard the SystemC library was compiled with
-  /// by inspecting the `sc_api_version` symbol in libsystemc.so.
-  static String _detectCxxStandard(String scLib) {
-    try {
-      final result = Process.runSync('nm', ['-D', '$scLib/libsystemc.so']);
-      if (result.exitCode == 0) {
-        final output = result.stdout as String;
-        if (output.contains('cxx202002L')) {
-          return 'c++20';
-        }
-        if (output.contains('cxx201703L')) {
-          return 'c++17';
-        }
-      }
-    } on Object {
-      // Fall through to default
-    }
-    return 'c++20';
   }
 
   /// Cleans up all cached SystemC executables and the precompiled header.
@@ -222,7 +174,7 @@ class _SystemCSimCompare {
     String? systemcHome,
     String? systemcLib,
     bool? requireTool,
-    void Function(String) onSkip = markTestSkipped,
+    void Function(String) onSkip = markOptionalToolTestSkipped,
     String cxxExecutable = 'g++',
     bool usePrecompiledHeader = true,
     SystemCSynthesizerConfiguration synthesizerConfiguration =
@@ -237,11 +189,12 @@ class _SystemCSimCompare {
       return null;
     }
 
-    final scHome = systemcHome ?? '';
-    final scLib = systemcLib ?? '';
-    final (resolvedHome, resolvedLib) = _resolveSystemCPaths(scHome, scLib);
+    final toolchain = SystemCToolchain.find(
+      include: systemcHome,
+      lib: systemcLib,
+    );
 
-    if (resolvedHome == null || resolvedLib == null) {
+    if (toolchain == null) {
       _reportSystemCUnavailable(
         'SystemC headers and library were not found. Install SystemC or pass '
         'valid systemcHome and systemcLib paths to run SystemC checks.',
@@ -250,6 +203,8 @@ class _SystemCSimCompare {
       );
       return null;
     }
+    final resolvedHome = toolchain.include;
+    final resolvedLib = toolchain.lib;
 
     final topModule = SystemCSynthesisResult.systemCIdentifier(
       moduleName ?? module.definitionName,
@@ -524,10 +479,10 @@ int sc_main(int argc, char* argv[]) {
     File(tmpCppFile).writeAsStringSync(testbenchCode);
 
     // Detect C++ standard for this installation
-    final cxxStd = _detectCxxStandard(resolvedLib);
+    final cxxStd = toolchain.cxxStandard;
 
     // Build precompiled header on first use
-    final pchDir = usePrecompiledHeader
+    final pchDir = usePrecompiledHeader && !Platform.isMacOS
         ? _ensurePch(
             resolvedHome,
             resolvedLib,
@@ -546,6 +501,7 @@ int sc_main(int argc, char* argv[]) {
       tmpOutput,
       tmpCppFile,
       '-L$resolvedLib',
+      if (Platform.isMacOS) '-Wl,-rpath,$resolvedLib',
       '-lsystemc',
     ];
     final compileResult = Process.runSync(cxxExecutable, compileArgs);
@@ -683,7 +639,10 @@ int sc_main(int argc, char* argv[]) {
         'sh',
         ['-c', '${exe.binaryPath} < $stdinFile'],
         environment: {
-          'LD_LIBRARY_PATH': exe.scLib,
+          if (Platform.isMacOS)
+            'DYLD_LIBRARY_PATH': exe.scLib
+          else
+            'LD_LIBRARY_PATH': exe.scLib,
           'SC_COPYRIGHT_MESSAGE': 'DISABLE',
         },
       );
@@ -809,7 +768,7 @@ int sc_main(int argc, char* argv[]) {
     String? systemcLib,
     bool buildOnly = false,
     bool? requireTool,
-    void Function(String) onSkip = markTestSkipped,
+    void Function(String) onSkip = markOptionalToolTestSkipped,
     String cxxExecutable = 'g++',
     bool usePrecompiledHeader = true,
     SystemCSynthesizerConfiguration synthesizerConfiguration =
@@ -872,7 +831,7 @@ int sc_main(int argc, char* argv[]) {
     String? systemcLib,
     bool buildOnly = false,
     bool? requireTool,
-    void Function(String) onSkip = markTestSkipped,
+    void Function(String) onSkip = markOptionalToolTestSkipped,
     String cxxExecutable = 'g++',
     bool usePrecompiledHeader = true,
     SystemCSynthesizerConfiguration synthesizerConfiguration =
@@ -920,7 +879,7 @@ int sc_main(int argc, char* argv[]) {
     String? systemcHome,
     String? systemcLib,
     bool? requireTool,
-    void Function(String) onSkip = markTestSkipped,
+    void Function(String) onSkip = markOptionalToolTestSkipped,
     String cxxExecutable = 'g++',
     bool usePrecompiledHeader = true,
     SystemCSynthesizerConfiguration synthesizerConfiguration =
@@ -1015,7 +974,7 @@ class SystemCVectorExecutable {
   /// Path to the generated C++ source.
   final String cppFile;
 
-  /// Path to the SystemC library (for LD_LIBRARY_PATH).
+  /// Path to the SystemC library directory.
   final String scLib;
 
   /// Clock signal names.

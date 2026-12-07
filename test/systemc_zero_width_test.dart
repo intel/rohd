@@ -13,6 +13,7 @@ library;
 import 'dart:io';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/systemc_toolchain.dart';
 import 'package:test/test.dart';
 
 import 'systemc_test_utils.dart';
@@ -64,10 +65,15 @@ int sc_main(int,char**) {
   return external_match.read() && constant_match.read() ? 0 : 2;
 }
 ''');
+      final toolchain = SystemCToolchain.find();
+      expect(toolchain, isNotNull, reason: 'SystemC installation is required.');
       final compile = await Process.run('g++', [
-        '-std=c++17',
+        '-std=${toolchain!.cxxStandard}',
         '-O0',
+        '-I${toolchain.include}',
         '${directory.path}/test.cpp',
+        '-L${toolchain.lib}',
+        '-Wl,-rpath,${toolchain.lib}',
         '-lsystemc',
         '-o',
         '${directory.path}/test',

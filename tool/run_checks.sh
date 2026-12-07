@@ -62,14 +62,16 @@ if [[ "$run_tests" == true ]]; then
   # Check software - Icarus Verilog
   print_step 'Check software - Icarus Verilog'
   printf '"which" output: '
-  if which iverilog; then
+  if [[ "${ROHD_SKIP_IVERILOG:-0}" == '1' ]]; then
+    echo 'Icarus Verilog checks disabled by ROHD_SKIP_IVERILOG=1.'
+  elif which iverilog; then
     echo 'Icarus Verilog found!'
+  elif [[ "${ROHD_REQUIRE_IVERILOG:-0}" == '1' || "${CI:-}" == 'true' ]]; then
+    echo 'Icarus Verilog is required: please install Icarus Verilog!'
+    exit 1
   else
-    declare -r exit_code=${?}
-    declare -r iverilog_recommended_version='12'
-    echo 'Icarus Verilog not found: please install Icarus Verilog'\
-      "(iverilog; recommended version: ${iverilog_recommended_version})!"
-    exit ${exit_code}
+    echo 'Icarus Verilog not found: its simulation checks will be skipped.'
+    echo 'Install Icarus Verilog for full native coverage; CI requires it.'
   fi
 
   print_step 'Check software - Verilator'

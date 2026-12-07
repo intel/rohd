@@ -119,9 +119,8 @@ void main() {
       ];
 
       await SimCompare.checkFunctionalVector(mod, vectors);
-      final simResult = SimCompare.iverilogVector(mod, vectors,
+      SimCompare.checkIverilogVector(mod, vectors,
           moduleName: mod.definitionName);
-      expect(simResult, equals(true));
     }
 
     Future<void> runTestGen(Map<NameType, String> names) =>

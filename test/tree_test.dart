@@ -1,4 +1,4 @@
-// Copyright (C) 2021-2023 Intel Corporation
+// Copyright (C) 2021-2026 Intel Corporation
 // SPDX-License-Identifier: BSD-3-Clause
 //
 // tree_test.dart
@@ -62,9 +62,8 @@ void main() {
         }),
       ];
       await SimCompare.checkFunctionalVector(mod, vectors);
-      final simResult = SimCompare.iverilogVector(mod, vectors,
+      SimCompare.checkIverilogVector(mod, vectors,
           moduleName: '${mod.runtimeType}_3');
-      expect(simResult, equals(true));
     });
   });
 }
