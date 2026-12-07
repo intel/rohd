@@ -7,6 +7,9 @@
 // 2021 August 2
 // Author: Max Korbel <max.korbel@intel.com>
 
+// The positional-boolean lint differs across supported Dart SDK versions.
+// ignore_for_file: unnecessary_ignore
+
 part of 'values.dart';
 
 /// An immutable 4-value representation of an arbitrary number of bits.
@@ -49,6 +52,7 @@ abstract class LogicValue implements Comparable<LogicValue> {
 
   /// Converts `bool` [value] to a valid [LogicValue] with 1 bits either
   /// one or zero.
+  // ignore: avoid_positional_boolean_parameters - Value to convert, not a flag.
   static LogicValue ofBool(bool value) => value ? one : zero;
 
   /// Converts `int` [value] to a valid [LogicValue] with [width] number
