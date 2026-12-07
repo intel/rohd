@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: BSD-3-Clause
+
 // Interactive assignment-ordering examples for regular, SSA, and sequential
 // blocks.
 //
