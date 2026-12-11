@@ -5,6 +5,12 @@ let wasm_bindgen = (function(exports) {
     }
 
     class WorkerPool {
+        static __wrap(ptr) {
+            const obj = Object.create(WorkerPool.prototype);
+            obj.__wbg_ptr = ptr;
+            WorkerPoolFinalization.register(obj, obj.__wbg_ptr, obj);
+            return obj;
+        }
         __destroy_into_raw() {
             const ptr = this.__wbg_ptr;
             this.__wbg_ptr = 0;
@@ -14,6 +20,26 @@ let wasm_bindgen = (function(exports) {
         free() {
             const ptr = this.__destroy_into_raw();
             wasm.__wbg_workerpool_free(ptr, 0);
+        }
+        /**
+         * @param {number | null} [initial]
+         * @param {string | null} [script_src]
+         * @param {string | null} [worker_js_preamble]
+         * @param {string | null} [wasm_bindgen_name]
+         * @returns {WorkerPool}
+         */
+        static new(initial, script_src, worker_js_preamble, wasm_bindgen_name) {
+            var ptr0 = isLikeNone(script_src) ? 0 : passStringToWasm0(script_src, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            var len0 = WASM_VECTOR_LEN;
+            var ptr1 = isLikeNone(worker_js_preamble) ? 0 : passStringToWasm0(worker_js_preamble, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            var len1 = WASM_VECTOR_LEN;
+            var ptr2 = isLikeNone(wasm_bindgen_name) ? 0 : passStringToWasm0(wasm_bindgen_name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            var len2 = WASM_VECTOR_LEN;
+            const ret = wasm.workerpool_new(isLikeNone(initial) ? Number.MAX_SAFE_INTEGER : (initial) >>> 0, ptr0, len0, ptr1, len1, ptr2, len2);
+            if (ret[2]) {
+                throw takeFromExternrefTable0(ret[1]);
+            }
+            return WorkerPool.__wrap(ret[0]);
         }
         /**
          * Creates a new `WorkerPool` which immediately creates `initial` workers.
@@ -28,11 +54,17 @@ let wasm_bindgen = (function(exports) {
          * message is sent to it.
          * @param {number} initial
          * @param {string} script_src
+         * @param {string} worker_js_preamble
+         * @param {string} wasm_bindgen_name
          */
-        constructor(initial, script_src) {
+        constructor(initial, script_src, worker_js_preamble, wasm_bindgen_name) {
             const ptr0 = passStringToWasm0(script_src, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             const len0 = WASM_VECTOR_LEN;
-            const ret = wasm.workerpool_new(initial, ptr0, len0);
+            const ptr1 = passStringToWasm0(worker_js_preamble, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len1 = WASM_VECTOR_LEN;
+            const ptr2 = passStringToWasm0(wasm_bindgen_name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len2 = WASM_VECTOR_LEN;
+            const ret = wasm.workerpool_new_raw(initial, ptr0, len0, ptr1, len1, ptr2, len2);
             if (ret[2]) {
                 throw takeFromExternrefTable0(ret[1]);
             }
@@ -286,6 +318,9 @@ let wasm_bindgen = (function(exports) {
             __wbg__wbg_cb_unref_3fa391f3fcdb55f8: function(arg0) {
                 arg0._wbg_cb_unref();
             },
+            __wbg_close_baf8ba6c3102ffc3: function() { return handleError(function (arg0) {
+                arg0.close();
+            }, arguments); },
             __wbg_createObjectURL_2be3e54ec71c01da: function() { return handleError(function (arg0, arg1) {
                 const ret = URL.createObjectURL(arg1);
                 const ptr1 = passStringToWasm0(ret, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
@@ -297,9 +332,6 @@ let wasm_bindgen = (function(exports) {
                 const ret = arg0.data;
                 return ret;
             },
-            __wbg_error_586a2a30d30e9e6f: function(arg0, arg1) {
-                console.error(getStringFromWasm0(arg0, arg1));
-            },
             __wbg_error_a6fa202b58aa1cd3: function(arg0, arg1) {
                 let deferred0_0;
                 let deferred0_1;
@@ -310,6 +342,9 @@ let wasm_bindgen = (function(exports) {
                 } finally {
                     wasm.__wbindgen_free(deferred0_0, deferred0_1, 1);
                 }
+            },
+            __wbg_error_f176e53d48f4476e: function(arg0, arg1) {
+                console.error(getStringFromWasm0(arg0, arg1));
             },
             __wbg_eval_32ea584b70eba338: function() { return handleError(function (arg0, arg1) {
                 const ret = eval(getStringFromWasm0(arg0, arg1));
@@ -399,10 +434,14 @@ let wasm_bindgen = (function(exports) {
                 const ret = new Blob(arg0, arg1);
                 return ret;
             }, arguments); },
-            __wbg_postMessage_b9f21cd0af88b26a: function() { return handleError(function (arg0, arg1) {
+            __wbg_of_5ac20b48264ca018: function(arg0, arg1) {
+                const ret = Array.of(arg0, arg1);
+                return ret;
+            },
+            __wbg_postMessage_0bd436bcdd35e6a9: function() { return handleError(function (arg0, arg1) {
                 arg0.postMessage(arg1);
             }, arguments); },
-            __wbg_postMessage_d4c0b8c3f9393ddc: function() { return handleError(function (arg0, arg1) {
+            __wbg_postMessage_b9f21cd0af88b26a: function() { return handleError(function (arg0, arg1) {
                 arg0.postMessage(arg1);
             }, arguments); },
             __wbg_postMessage_d6c0cb4a6e9bb3c2: function() { return handleError(function (arg0, arg1) {
@@ -449,15 +488,20 @@ let wasm_bindgen = (function(exports) {
             },
             __wbindgen_cast_0000000000000001: function(arg0, arg1) {
                 // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("Event")], shim_idx: 94, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-                const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__h9f7a7f65fd46e619);
+                const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__h051e3e1e27081870);
                 return ret;
             },
-            __wbindgen_cast_0000000000000002: function(arg0) {
+            __wbindgen_cast_0000000000000002: function(arg0, arg1) {
+                // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 96, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+                const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__h5446a7a0b670b33c);
+                return ret;
+            },
+            __wbindgen_cast_0000000000000003: function(arg0) {
                 // Cast intrinsic for `F64 -> Externref`.
                 const ret = arg0;
                 return ret;
             },
-            __wbindgen_cast_0000000000000003: function(arg0, arg1) {
+            __wbindgen_cast_0000000000000004: function(arg0, arg1) {
                 // Cast intrinsic for `Ref(String) -> Externref`.
                 const ret = getStringFromWasm0(arg0, arg1);
                 return ret;
@@ -478,8 +522,12 @@ let wasm_bindgen = (function(exports) {
         };
     }
 
-    function wasm_bindgen__convert__closures_____invoke__h9f7a7f65fd46e619(arg0, arg1, arg2) {
-        wasm.wasm_bindgen__convert__closures_____invoke__h9f7a7f65fd46e619(arg0, arg1, arg2);
+    function wasm_bindgen__convert__closures_____invoke__h5446a7a0b670b33c(arg0, arg1) {
+        wasm.wasm_bindgen__convert__closures_____invoke__h5446a7a0b670b33c(arg0, arg1);
+    }
+
+    function wasm_bindgen__convert__closures_____invoke__h051e3e1e27081870(arg0, arg1, arg2) {
+        wasm.wasm_bindgen__convert__closures_____invoke__h051e3e1e27081870(arg0, arg1, arg2);
     }
 
     const WorkerPoolFinalization = (typeof FinalizationRegistry === 'undefined')
