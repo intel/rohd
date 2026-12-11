@@ -1,0 +1,18 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# pubspec.yaml
+# Dependencies for the ROHD analyzer integration fixtures.
+#
+# 2026 December 7
+# Author: Desmond Kirkpatrick <desmond.a.kirkpatrick@intel.com>
+
+name: rohd_analyzer_fixtures
+publish_to: none
+
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+
+dependencies:
+  rohd:
+    path: ../../../../..
