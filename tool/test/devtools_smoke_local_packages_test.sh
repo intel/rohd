@@ -27,9 +27,8 @@ cat > "$FIXTURE_REPO/tool/devtools/devtools_dev_mode.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
-printf 'configure|%s|%s|%s|%s\n' \
-  "$WAVE_VIEWER_GIT_URL" "$WAVE_VIEWER_GIT_REF" "$1" "$2" >> "$COMMAND_LOG"
-[[ "$3" == git ]]
+printf 'unexpected-dev-mode|%s\n' "$*" >> "$COMMAND_LOG"
+exit 1
 EOF
 
 cat > "$FIXTURE_REPO/tool/gh_actions/devtool/install_devtools.sh" <<'EOF'
@@ -53,7 +52,7 @@ chmod +x \
 
 bash "$FIXTURE_REPO/tool/gh_actions/devtool/smoke_test_local_packages.sh"
 
-expected=$'configure|https://github.com/intel/rohd-wave-viewer.git|528178830b081c0aca2e6bbb321372d26725fc59|configure-group|wave-viewer\ninstall\nverify|packages/rohd_live_debugger'
+expected=$'install\nverify|packages/rohd_live_debugger'
 [[ "$(cat "$COMMAND_LOG")" == "$expected" ]]
 
 echo 'DevTools smoke local-package checks passed.'
