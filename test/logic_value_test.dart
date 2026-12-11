@@ -845,7 +845,7 @@ void main() {
         expect(LogicValue.filled(width, LogicValue.x) >> 20,
             LogicValue.ofString('x' * width));
         expect(LogicValue.filled(width, LogicValue.z) >> 20,
-            LogicValue.ofString('x' * 20 + 'z' * (width - 20)));
+            LogicValue.ofString('z' * width));
       }
     });
 
@@ -1089,6 +1089,19 @@ void main() {
           // eq not equal, invalid
           LogicValue.ofString('1111').neq(LogicValue.ofString('111x')),
           equals(LogicValue.x));
+    });
+
+    test('eq/neq are known when a known bit differs, and z sign shifts', () {
+      // as in SystemVerilog, a pair of known bits that differ decides eq/neq
+      expect(LogicValue.ofString('1x').eq(LogicValue.ofString('00')),
+          equals(LogicValue.zero));
+      expect(LogicValue.ofString('1x').neq(LogicValue.ofString('00')),
+          equals(LogicValue.one));
+      expect(LogicValue.ofString('1x').eq(LogicValue.ofString('11')),
+          equals(LogicValue.x));
+      // an arithmetic shift copies the sign bit, including z
+      expect(LogicValue.ofString('z0') >> 1, equals(LogicValue.ofString('zz')));
+      expect(LogicValue.ofString('x0') >> 1, equals(LogicValue.ofString('xx')));
     });
 
     test('greater', () {
