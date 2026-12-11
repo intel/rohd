@@ -2,7 +2,7 @@
 
 All notable changes to the ROHD VS Code extension are documented in this file.
 
-## Unreleased
+## 0.2.2
 
 - Update the VSIX packaging toolchain's `minimatch` override and the extension's `ws` dependency to patched versions.
 
