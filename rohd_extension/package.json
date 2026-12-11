@@ -102,7 +102,7 @@
     "verify:marketplace": "bash tool/verify_marketplace_vsix.sh"
   },
   "dependencies": {
-    "ws": "^8.14.0"
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@types/node": "^20.2.5",
