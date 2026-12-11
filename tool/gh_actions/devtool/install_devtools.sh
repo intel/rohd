@@ -17,6 +17,16 @@ set -euo pipefail
 
 DEST="../packages/rohd_live_debugger/extension/devtools"
 
+web_build_args=(--pwa-strategy=none --release --no-tree-shake-icons)
+case "${DEVTOOLS_EXTENSION_WASM:-0}" in
+  0) ;;
+  1) web_build_args+=(--wasm) ;;
+  *)
+    echo "DEVTOOLS_EXTENSION_WASM must be 0 or 1." >&2
+    exit 2
+    ;;
+esac
+
 bash tool/gh_actions/write_local_package_overrides.sh
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -35,7 +45,7 @@ echo "════════════════════════�
 echo "  Building DevTools extension..."
 echo "════════════════════════════════════════════════════════════"
 
-flutter build web --pwa-strategy=none --release --no-tree-shake-icons
+flutter build web "${web_build_args[@]}"
 
 rm -rf build/web/dart_wellen
 cp -R web/dart_wellen build/web/
@@ -45,7 +55,11 @@ required_web_artifacts=(
   build/web/canvaskit/canvaskit.wasm
   build/web/dart_wellen/wellen_bridge.js
   build/web/dart_wellen/wellen_bridge_bg.wasm
+  build/web/main.dart.js
 )
+if [[ "${DEVTOOLS_EXTENSION_WASM:-0}" == 1 ]]; then
+  required_web_artifacts+=(build/web/main.dart.wasm)
+fi
 for required_web_artifact in "${required_web_artifacts[@]}"; do
   if [[ ! -f "$required_web_artifact" ]]; then
     echo "  Expected web artifact was not generated: $required_web_artifact"

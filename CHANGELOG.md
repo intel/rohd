@@ -1,6 +1,7 @@
 ## Unreleased
 
 - Generated SystemC computes a one-bit sum modulo two. It added one-bit values as C++ `bool`s, so `1 + 1` produced 1 instead of 0, disagreeing with simulation and SystemVerilog.
+- Update the VS Code extension's `minimatch` and `ws` dependencies to patched versions.
 - Keep optional-tool skip output quiet and run Dart subprocesses correctly under Flutter tests.
 - Add macOS Homebrew installers and SystemC toolchain discovery for optional simulator checks.
 

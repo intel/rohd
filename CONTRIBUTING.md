@@ -61,6 +61,11 @@ SystemC discovery checks the standard Apple Silicon and Intel Homebrew
 prefixes. Xcode Command Line Tools are needed for C++ compilation. For a
 custom SystemC installation, the comparison APIs accept `systemcHome` (the
 header directory) and `systemcLib` (the library directory).
+
+General CI runs the direct VM and Node project test suites on Linux and
+Apple Silicon macOS. The dev-container tests and coverage workflow run only
+on Linux.
+
 To require both tools when validating a local installation, run:
 
 ```shell

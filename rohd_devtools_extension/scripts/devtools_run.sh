@@ -20,11 +20,13 @@ Run modes:
   web-release
   linux-debug
   linux-release
+  macos-debug
+  macos-release
 USAGE
 }
 
 case "$run_mode" in
-  web-debug|web-release|linux-debug|linux-release) ;;
+  web-debug|web-release|linux-debug|linux-release|macos-debug|macos-release) ;;
   -h|--help|help)
     usage
     exit 0
@@ -53,5 +55,11 @@ case "$run_mode" in
   linux-release)
     make assets/.staged
     flutter run --release -d linux lib/main_standalone.dart
+    ;;
+  macos-debug)
+    make macos-run-debug
+    ;;
+  macos-release)
+    make macos-run-release
     ;;
 esac

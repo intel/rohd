@@ -9,6 +9,7 @@
 //
 // Run on web:    flutter run -d web-server lib/main_standalone.dart
 // Run on Linux:  flutter run -d linux      lib/main_standalone.dart
+// Run on macOS:  flutter run -d macos      lib/main_standalone.dart
 //
 // 2026 June
 // Author: Desmond Kirkpatrick <desmond.a.kirkpatrick@intel.com>

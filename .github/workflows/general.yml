@@ -19,6 +19,7 @@ jobs:
       - project-tests
       - devcontainer-tests
       - vscode-extension
+      - macos-bridge-test
     if: ${{ always() }}
     permissions: {}
     timeout-minutes: 5
@@ -30,11 +31,27 @@ jobs:
           TEST_RESULT: ${{ needs.project-tests.result }}
           CONTAINER_RESULT: ${{ needs.devcontainer-tests.result }}
           VSCODE_EXTENSION_RESULT: ${{ needs.vscode-extension.result }}
+          MACOS_BRIDGE_RESULT: ${{ needs.macos-bridge-test.result }}
         run: |
           [[           "$SOURCE_RESULT" == success &&
           "$TEST_RESULT" == success &&
           "$CONTAINER_RESULT" == success &&
-          "$VSCODE_EXTENSION_RESULT" == success ]]
+          "$VSCODE_EXTENSION_RESULT" == success &&
+          "$MACOS_BRIDGE_RESULT" == success ]]
+
+  macos-bridge-test:
+    name: macOS bridge staging (${{ matrix.runner }})
+    permissions: {}
+    timeout-minutes: 10
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test native bridge staging
+        run: bash tool/test/devtools_macos_bridge_test.sh
 
   source-checks:
     name: Source Checks
@@ -117,16 +134,17 @@ jobs:
         run: make verify-vsix
 
   project-tests:
-    name: Project Tests (${{ matrix.platform }})
+    name: Project Tests (${{ matrix.os }}, ${{ matrix.platform }})
     permissions: {}
     env:
       ROHD_REQUIRE_VERILATOR: '1'
       ROHD_REQUIRE_SYSTEMC: '1'
     timeout-minutes: 60
-    runs-on: ${{ github.repository_owner == 'intel' && 'intel-ubuntu-latest' || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.os == 'macOS' && 'macos-15' || (github.repository_owner == 'intel' && 'intel-ubuntu-latest' || 'ubuntu-latest') }}
     strategy:
       fail-fast: false
       matrix:
+        os: [Linux, macOS]
         platform: [vm, node]
     steps:
       - name: Checkout
@@ -147,9 +165,13 @@ jobs:
       - name: Install project dependencies
         run: tool/gh_actions/install_dependencies.sh
 
-      - name: Install software - Icarus Verilog
-        if: matrix.platform == 'vm'
+      - name: Install software - Icarus Verilog (Linux)
+        if: matrix.platform == 'vm' && runner.os == 'Linux'
         run: tool/gh_actions/install_iverilog.sh
+
+      - name: Install software - Icarus Verilog (macOS)
+        if: matrix.platform == 'vm' && runner.os == 'macOS'
+        run: brew install icarus-verilog
 
       - name: Install software - Verilator
         if: matrix.platform == 'vm'
@@ -158,10 +180,11 @@ jobs:
         run: tool/gh_actions/install_systemc.sh
 
       - name: Pre-build SystemC PCH and Makefile
+        if: runner.os == 'Linux'
         run: tool/gh_actions/setup_systemc_pch.sh
 
       - name: Install software - GTKWave
-        if: matrix.platform == 'vm'
+        if: matrix.platform == 'vm' && runner.os == 'Linux'
         run: bash tool/gh_actions/install_gtkwave.sh
 
       - name: Run project tests

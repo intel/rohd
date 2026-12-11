@@ -276,7 +276,7 @@ so the construction site closest to the signal or instance is selected first.
 - **npm** (comes with Node)
 
 The VSIX toolchain in [package.json](./package.json) pins `@vscode/vsce` to
-`4.1.0` and overrides `minimatch` to patched `11.0.5`. VSCE still requests
+`4.1.0` and overrides `minimatch` to `^11.0.10`. VSCE still requests
 `^10.2.6`, which excludes `11.x`, so upgrading VSCE alone is not sufficient.
 Keep the override until VSCE accepts a patched version; validate toolchain
 changes with `npm audit` and the VSIX packaging and verification steps below.

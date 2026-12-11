@@ -50,7 +50,7 @@ run_case() {
   passed=$((passed + 1))
 }
 
-for mode in web-debug web-release linux-debug linux-release; do
+for mode in web-debug web-release linux-debug linux-release macos-debug macos-release; do
   run_case 0 "$mode"
   expected="$WORKSPACE|flutter pub get"
   case "$mode" in
@@ -69,6 +69,12 @@ for mode in web-debug web-release linux-debug linux-release; do
       expected+=$'\n'"$EXTENSION|make assets/.staged"
       expected+=$'\n'"$EXTENSION|flutter run --release -d linux lib/main_standalone.dart"
       ;;
+    macos-debug)
+      expected+=$'\n'"$EXTENSION|make macos-run-debug"
+      ;;
+    macos-release)
+      expected+=$'\n'"$EXTENSION|make macos-run-release"
+      ;;
   esac
   [[ "$(cat "$COMMAND_LOG")" == "$expected" ]]
 done
@@ -86,7 +92,7 @@ FAIL_PUB=71 run_case 71 web-debug
 
 # Dry-run normal app targets, including their dependency preparation.
 for target in build/web/index.html web-run web-run-profile \
-  build/linux/release build/extension/web/index.html; do
+  build/linux/release build/extension/web/index.html macos-debug macos-release; do
   make -s -n -C "$REPO_ROOT/rohd_devtools_extension" \
     -W pubspec.yaml "$target" > "$FIXTURE/make-output"
   grep -F "cd \"$REPO_ROOT\" && flutter pub get" "$FIXTURE/make-output" > /dev/null
@@ -231,6 +237,19 @@ fixture = Path(os.environ["TEST_PATH_FIXTURE"])
 configuration = json.loads((root / ".vscode/tasks.json").read_text())
 tasks = {task["label"]: task for task in configuration["tasks"]}
 inputs = {item["id"]: item for item in configuration["inputs"]}
+command_log = Path(os.environ["COMMAND_LOG"])
+physical_workspace = workspace.resolve()
+for mode in ("debug", "release"):
+    task = tasks[f"Run: macOS {mode.title()}"]
+    assert task["options"]["cwd"] == "${workspaceFolder}"
+    command_log.write_text("")
+    subprocess.run(
+        ["bash", "-c", task["command"]], cwd=workspace, check=True,
+    )
+    assert command_log.read_text().splitlines() == [
+        f"{physical_workspace}|flutter pub get",
+        f"{physical_workspace / 'rohd_devtools_extension'}|make macos-run-{mode}",
+    ]
 all_task = tasks["Configure Dependency Bundle: All"]
 assert all_task["options"]["env"] == {
     "ROHD_GIT_SOURCE": "${input:rohdGitSource}",

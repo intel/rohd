@@ -4,6 +4,7 @@
 ROOT := $(shell pwd)
 WORKSPACE_ROOT := $(abspath $(ROOT)/..)
 FLUTTER_WEB_BUILD_ARGS ?=
+DEVTOOLS_EXTENSION_WASM ?= 0
 LOCAL_WIDGETS_DIR := $(ROOT)/../packages/rohd_devtools_widgets
 COVERAGE_SCRIPT := $(WORKSPACE_ROOT)/tool/coverage/generate_coverage.sh
 COVERAGE_VIEW_SCRIPT := $(WORKSPACE_ROOT)/tool/coverage/view_coverage.sh
@@ -12,7 +13,7 @@ COVERAGE_VIEW_SCRIPT := $(WORKSPACE_ROOT)/tool/coverage/view_coverage.sh
 DART_SOURCES := $(shell find lib -name '*.dart' 2>/dev/null)
 ASSET_STAGING_INPUTS := scripts/stage_assets.sh scripts/install_viewer_artifacts.sh scripts/resolve_package_root.dart $(wildcard $(WORKSPACE_ROOT)/.dart_tool/package_config.json)
 
-.PHONY: all build-linux build-web clean clean-linux clean-web clean-stamps web web-release web-run web-run-profile help force real-clean extension install-local install-remote test test-integration test-all coverage coverage-view coverage-clean viewer-artifacts devtools-package devtools-package-check
+.PHONY: all build-linux build-web clean clean-linux clean-macos clean-web clean-stamps web web-release web-run web-run-profile macos macos-prepare macos-debug macos-release macos-run-debug macos-run-release help force real-clean extension install-local install-remote test test-integration test-all coverage coverage-view coverage-clean viewer-artifacts devtools-package devtools-package-check
 
 all: linux
 
@@ -22,7 +23,7 @@ viewer-artifacts:
 
 # Build and install the opt-in Dart DevTools package's web payload.
 devtools-package:
-	@cd "$(WORKSPACE_ROOT)" && bash tool/gh_actions/devtool/install_devtools.sh
+	@cd "$(WORKSPACE_ROOT)" && DEVTOOLS_EXTENSION_WASM="$(DEVTOOLS_EXTENSION_WASM)" bash tool/gh_actions/devtool/install_devtools.sh
 
 # Verify DevTools discovers the installed package and its required assets.
 devtools-package-check:
@@ -123,8 +124,24 @@ build/linux/release: assets/.staged pubspec.yaml $(DART_SOURCES)
 # Legacy target for compatibility
 linux: build/linux/release
 
+macos-prepare:
+	@cd "$(WORKSPACE_ROOT)" && flutter pub get
+	@$(MAKE) assets/.staged
+
+macos macos-debug: macos-prepare
+	@flutter build macos --debug --target=lib/main_standalone.dart
+
+macos-release: macos-prepare
+	@flutter build macos --release --target=lib/main_standalone.dart
+
+macos-run-debug: macos-prepare
+	@flutter run -d macos --debug lib/main_standalone.dart
+
+macos-run-release: macos-prepare
+	@flutter run -d macos --release lib/main_standalone.dart
+
 # Clean all build artifacts
-clean: clean-linux clean-web clean-assets
+clean: clean-linux clean-macos clean-web clean-assets
 	@echo "Cleaning Flutter build cache..."
 	@flutter clean
 	@echo "Removing generated doc/..."
@@ -164,6 +181,11 @@ clean-linux:
 	-rm -rf $(ROOT)/build/native_assets
 	-rm -rf $(ROOT)/linux/flutter/ephemeral
 
+clean-macos:
+	@echo "Cleaning macOS build artifacts..."
+	-rm -rf "$(ROOT)/build/macos"
+	-rm -rf "$(ROOT)/macos/Flutter/ephemeral"
+
 # Clean web build artifacts
 clean-web:
 	@echo "Cleaning web build artifacts..."
@@ -189,6 +211,8 @@ help:
 	@echo "Core Targets:"
 	@echo "  all        - Build Linux standalone (default)"
 	@echo "  linux      - Build Linux debugger app"
+	@echo "  macos-debug / macos-release - Build the macOS debugger app"
+	@echo "  macos-run-debug / macos-run-release - Run the macOS debugger app"
 	@echo "  web        - Build debugger web app"
 	@echo "  web-release - Force a release web build"
 	@echo "  web-run    - Run web app in development mode"

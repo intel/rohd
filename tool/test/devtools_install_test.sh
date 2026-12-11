@@ -99,7 +99,13 @@ if [[ "$1" == build ]]; then
   else
     printf '<html><head><script src="original.js"></script></head><body></body></html>\n' > build/web/index.html
   fi
-  touch build/web/canvaskit/canvaskit.js build/web/canvaskit/canvaskit.wasm
+  rm -f build/web/main.dart.wasm
+  touch build/web/main.dart.js build/web/canvaskit/canvaskit.js build/web/canvaskit/canvaskit.wasm
+  for arg in "$@"; do
+    if [[ "$arg" == --wasm && "${TEST_MISSING_WASM:-0}" != 1 ]]; then
+      touch build/web/main.dart.wasm
+    fi
+  done
 fi
 EOF
 printf '#!/bin/bash\nexit 0\n' > "$FIXTURE/bin/dart"
@@ -118,6 +124,21 @@ cmp "$REPO_ROOT/packages/rohd_live_debugger/extension/devtools/config.yaml" \
 [[ "$(awk '/^version: / {print $2}' "$REPO_ROOT/packages/rohd_live_debugger/extension/devtools/config.yaml")" == \
   "$(awk '/^version: / {split($2, version, /[+]/); print version[1]}' "$REPO_ROOT/rohd_devtools_extension/pubspec.yaml")" ]]
 echo 'Standalone debugger redirect points to the hosted application.'
+
+(
+  cd "$BUILD_REPO"
+  DEVTOOLS_EXTENSION_WASM=1 PATH="$FIXTURE/bin:$PATH" \
+    bash tool/gh_actions/devtool/install_devtools.sh
+)
+test -f "$BUILD_REPO/packages/rohd_live_debugger/extension/devtools/build/main.dart.wasm"
+test -f "$BUILD_REPO/packages/rohd_live_debugger/extension/devtools/build/main.dart.js"
+if (cd "$BUILD_REPO" && DEVTOOLS_EXTENSION_WASM=1 TEST_MISSING_WASM=1 \
+  PATH="$FIXTURE/bin:$PATH" bash tool/gh_actions/devtool/install_devtools.sh \
+  > "$FIXTURE/output" 2>&1); then
+  echo 'A WASM build without main.dart.wasm unexpectedly passed installation.' >&2
+  exit 1
+fi
+grep -Fq 'Expected web artifact was not generated: build/web/main.dart.wasm' "$FIXTURE/output"
 
 if (cd "$BUILD_REPO" && TEST_MISSING_HEAD=1 PATH="$FIXTURE/bin:$PATH" \
   bash tool/gh_actions/devtool/install_devtools.sh > "$FIXTURE/output" 2>&1); then
