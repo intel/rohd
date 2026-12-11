@@ -8,20 +8,19 @@
 const nonPortPublicHardwareRuleId = 'ROHD-H001';
 
 /// Dart analyzer name for `non_port_public_hardware`.
-const nonPortPublicHardwareAnalyzerName =
-    'rohd_hierarchy/non_port_public_hardware';
+const nonPortPublicHardwareAnalyzerName = 'non_port_public_hardware';
 
 /// Stable identifier for `avoid_mutating_const`.
 const avoidMutatingConstRuleId = 'ROHD-S001';
 
 /// Dart analyzer name for `avoid_mutating_const`.
-const avoidMutatingConstAnalyzerName = 'rohd_signals/avoid_mutating_const';
+const avoidMutatingConstAnalyzerName = 'avoid_mutating_const';
 
 /// Stable identifier for `ssa_read_before_write`.
 const ssaReadBeforeWriteRuleId = 'ROHD-S002';
 
 /// Dart analyzer name for `ssa_read_before_write`.
-const ssaReadBeforeWriteAnalyzerName = 'rohd_signals/ssa_read_before_write';
+const ssaReadBeforeWriteAnalyzerName = 'ssa_read_before_write';
 
 /// Resolved hardware type roots used by the semantic adapter.
 const rohdHardwareTypeRoots = <String>{

@@ -695,10 +695,18 @@ class _GeneratedListOutputCandidate {
       return null;
     }
 
-    final nameArgument = body.argumentList.arguments
-        .whereType<NamedExpression>()
-        .where((argument) => argument.name.label.name == 'name');
+    // Named argument node types differ across supported analyzer versions.
+    final nameArgument = body.argumentList.arguments.where(
+      (argument) =>
+          argument.beginToken.lexeme == 'name' &&
+          argument.beginToken.next?.lexeme == ':',
+    );
     if (nameArgument.length != 1) {
+      return null;
+    }
+    final nameExpressions = nameArgument.single.childEntities
+        .whereType<Expression>();
+    if (nameExpressions.length != 1) {
       return null;
     }
 
@@ -720,8 +728,8 @@ class _GeneratedListOutputCandidate {
       invocation.argumentList.arguments.first.end,
     );
     final nameSource = content.substring(
-      nameArgument.single.expression.offset,
-      nameArgument.single.expression.end,
+      nameExpressions.single.offset,
+      nameExpressions.single.end,
     );
     final fieldName = variable.name.lexeme;
     final elementTypeSource = content.substring(

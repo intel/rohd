@@ -153,13 +153,15 @@ class _ConstMutationCollector extends RecursiveAstVisitor<void> {
       final target = _valueOf(receiver);
       if (target.kind == _ValueKind.constOnlyList) {
         if (semantics.isCoreListMethod(node, const {'add'})) {
-          if (_valueOf(node.argumentList.arguments.single).kind !=
-              _ValueKind.rohdConst) {
+          final AstNode argument = node.argumentList.arguments.single;
+          if (argument is! Expression ||
+              _valueOf(argument).kind != _ValueKind.rohdConst) {
             target.kind = _ValueKind.unknown;
           }
         } else if (semantics.isCoreListMethod(node, const {'addAll'})) {
-          if (_valueOf(node.argumentList.arguments.single).kind !=
-              _ValueKind.constOnlyList) {
+          final AstNode argument = node.argumentList.arguments.single;
+          if (argument is! Expression ||
+              _valueOf(argument).kind != _ValueKind.constOnlyList) {
             target.kind = _ValueKind.unknown;
           }
         } else {
@@ -169,9 +171,12 @@ class _ConstMutationCollector extends RecursiveAstVisitor<void> {
     }
 
     for (final argument in node.argumentList.arguments) {
-      final value = _valueOf(argument);
-      if (value.kind == _ValueKind.constOnlyList) {
-        value.kind = _ValueKind.unknown;
+      final AstNode node = argument;
+      if (node is Expression) {
+        final value = _valueOf(node);
+        if (value.kind == _ValueKind.constOnlyList) {
+          value.kind = _ValueKind.unknown;
+        }
       }
     }
   }

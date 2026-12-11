@@ -7,7 +7,7 @@ rules:
     slug: non_port_public_hardware
     category: hierarchy
     vscodeCode: ROHD-H001
-    analyzerName: rohd_hierarchy/non_port_public_hardware
+    analyzerName: non_port_public_hardware
     defaultSeverity: warning
     summary: >
       Public hardware member is not backed by a port owned by this module.
@@ -49,7 +49,7 @@ rules:
     slug: avoid_mutating_const
     category: signals
     vscodeCode: ROHD-S001
-    analyzerName: rohd_signals/avoid_mutating_const
+    analyzerName: avoid_mutating_const
     defaultSeverity: warning
     summary: >
       A ROHD Const cannot be mutated with inject or put.
@@ -60,7 +60,7 @@ rules:
     slug: ssa_read_before_write
     category: signals
     vscodeCode: ROHD-S002
-    analyzerName: rohd_signals/ssa_read_before_write
+    analyzerName: ssa_read_before_write
     defaultSeverity: warning
     summary: >
       An SSA signal may be read before it is initialized.

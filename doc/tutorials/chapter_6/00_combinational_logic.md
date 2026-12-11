@@ -74,7 +74,7 @@ Combinational.ssa((s) => [
 ```
 
 This ordering is invalid and is reported by the ROHD analyzer plugin as
-`ROHD-S002` (`rohd_signals/ssa_read_before_write`):
+`ROHD-S002` (`ssa_read_before_write`):
 
 ```dart
 Combinational.ssa((s) => [

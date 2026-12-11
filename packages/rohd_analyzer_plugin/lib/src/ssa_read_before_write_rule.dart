@@ -55,6 +55,8 @@ class _Visitor extends RecursiveAstVisitor<void> {
 
   _Visitor(this.rule);
 
+  // TODO(rohd): Handle the real Combinational.ssa factory constructor and
+  // test it with the real ROHD API; the current tests use a static method.
   @override
   void visitMethodInvocation(MethodInvocation node) {
     if (semantics.isCombinationalSsa(node)) {
@@ -179,7 +181,8 @@ class _SsaCallbackVisitor {
         expression.argumentList.arguments.length == 1 &&
         expression.function is SimpleIdentifier &&
         (expression.function as SimpleIdentifier).name == sParameter) {
-      return expression.argumentList.arguments.first;
+      final AstNode argument = expression.argumentList.arguments.first;
+      return argument is Expression ? argument : null;
     }
     return null;
   }
