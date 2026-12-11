@@ -1,3 +1,7 @@
+## 0.1.2
+
+- Update the bundled DevTools application to use hosted `rohd_schematic_viewer` (`^0.3.3`), `rohd_wave_viewer` (`^0.1.5`), and `dart_wellen` (`^0.1.5`) releases with native libraries.
+
 ## 0.1.1
 
 - Evaluate canonical nested array element names in the DevTools netlist evaluator.
