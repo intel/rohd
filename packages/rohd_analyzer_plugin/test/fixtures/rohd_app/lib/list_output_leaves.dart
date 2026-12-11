@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 //
 // list_output_leaves.dart
-// An unregistered output list consumed by rswizzle.
+// An unregistered output list consumed by rconcat.
 //
 // 2026 December 7
 // Author: Desmond Kirkpatrick <desmond.a.kirkpatrick@intel.com>
@@ -19,6 +19,6 @@ class ListOutputLeaves extends Module {
       sum.add(Logic());
     }
     sum.add(Logic());
-    sum.rswizzle();
+    sum.rconcat();
   }
 }

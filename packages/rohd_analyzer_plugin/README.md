@@ -21,7 +21,8 @@ Rules:
   proven to be internal to a private class, the fix can instead add a
   `@protected` annotation and import. A conservatively recognized
   `List<Logic>` output-building pattern can be converted to a registered
-  `LogicArray` using `addOutputArray`.
+  `LogicArray` using `addOutputArray`, or to individual output ports when
+  consumed by `rconcat` or the legacy `rswizzle`.
 - `avoid_mutating_const` (`ROHD-S001`) reports `inject` and `put`
   calls whose receiver is proven to be a ROHD `Const`. Its intraprocedural
   analysis follows straight-line local aliases and const-only list provenance,
@@ -49,8 +50,8 @@ write-after-read lint.
 
 The independently analyzable files in `test/fixtures/rohd_app/lib` exercise
 the plugin through `dart analyze` against the real ROHD package. Comments of
-the form `// expect: rule_name` immediately before code identify the expected
-diagnostic and line. Unannotated code must produce no diagnostics. The
+the form `// expect: diagnostic_name` immediately before code identify the
+expected diagnostic and line. Unannotated code must produce no diagnostics. The
 registered-port examples include an unregistered control so that a singleton
 run cannot pass just because the plugin failed to load. There are no ignore
 directives except in `ignored_diagnostics.dart`, so the same files can be

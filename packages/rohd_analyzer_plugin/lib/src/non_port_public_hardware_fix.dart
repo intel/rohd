@@ -1271,7 +1271,10 @@ class _ArrayOutputCandidate {
         initializer.elements.isNotEmpty ||
         !declaration.fields.isFinal ||
         variable.name.lexeme.isEmpty ||
-        _LeafListOutputCandidate._hasRswizzle(classDeclaration, variable)) {
+        _LeafListOutputCandidate._hasReversedConcat(
+          classDeclaration,
+          variable,
+        )) {
       return null;
     }
 
@@ -1391,7 +1394,7 @@ class _LeafListOutputCandidate {
       _ListAddVisitor(fieldElement.type, variable.name.lexeme, addInvocations),
     );
     if (addInvocations.length < 2 ||
-        !_hasRswizzle(classDeclaration, variable)) {
+        !_hasReversedConcat(classDeclaration, variable)) {
       return null;
     }
 
@@ -1458,13 +1461,13 @@ class _LeafListOutputCandidate {
     );
   }
 
-  static bool _hasRswizzle(
+  static bool _hasReversedConcat(
     ClassDeclaration classDeclaration,
     VariableDeclaration variable,
   ) {
     var found = false;
     classDeclaration.accept(
-      _RswizzleVisitor(variable.name.lexeme, () {
+      _ReversedConcatVisitor(variable.name.lexeme, () {
         found = true;
       }),
     );
@@ -1472,16 +1475,17 @@ class _LeafListOutputCandidate {
   }
 }
 
-class _RswizzleVisitor extends RecursiveAstVisitor<void> {
+class _ReversedConcatVisitor extends RecursiveAstVisitor<void> {
   final String fieldName;
   final void Function() onFound;
 
-  _RswizzleVisitor(this.fieldName, this.onFound);
+  _ReversedConcatVisitor(this.fieldName, this.onFound);
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
     final target = node.target;
-    if (node.methodName.name == 'rswizzle' &&
+    if ((node.methodName.name == 'rswizzle' ||
+            node.methodName.name == 'rconcat') &&
         target is SimpleIdentifier &&
         target.name == fieldName) {
       onFound();

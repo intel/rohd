@@ -96,7 +96,7 @@ class SequentialOldStateExample extends Module {
 }
 
 /// Sequential logic with explicit next-state ordering.
-class SequentialNextStateExample extends Module 
+class SequentialNextStateExample extends Module
 {
   SequentialNextStateExample(Logic clk, Logic data) {
     clk = addInput('clk', clk);

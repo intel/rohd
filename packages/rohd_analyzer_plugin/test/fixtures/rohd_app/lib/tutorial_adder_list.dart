@@ -41,5 +41,6 @@ class NBitAdder extends Module {
     sum.add(carry);
   }
 
+  // expect: deprecated_member_use
   LogicValue get sumRes => sum.rswizzle().value;
 }

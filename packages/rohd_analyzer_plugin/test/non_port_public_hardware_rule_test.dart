@@ -113,7 +113,7 @@ void main() {
     );
   });
 
-  test('offers leaf outputs for a list consumed by rswizzle', () async {
+  test('offers leaf outputs for a list consumed by rconcat', () async {
     final result = await resolveFixture('list_output_leaves');
     final diagnostics = _fixtureDiagnostics(result);
     expect(diagnostics, hasLength(1));
@@ -137,21 +137,24 @@ void main() {
     );
   });
 
-  test('offers leaf outputs for the tutorial NBitAdder list', () async {
-    final result = await resolveFixture('tutorial_adder_list');
-    final diagnostics = _fixtureDiagnostics(result);
-    expect(diagnostics, hasLength(1));
+  test(
+    'offers leaf outputs for the tutorial list consumed by rswizzle',
+    () async {
+      final result = await resolveFixture('tutorial_adder_list');
+      final diagnostics = _fixtureDiagnostics(result);
+      expect(diagnostics, hasLength(1));
 
-    final diagnostic = diagnostics.single;
-    expect(
-      nonPortPublicHardwareLeafListFixAvailable(
-        result,
-        offset: diagnostic.problemMessage.offset,
-        length: diagnostic.problemMessage.length,
-      ),
-      isTrue,
-    );
-  });
+      final diagnostic = diagnostics.single;
+      expect(
+        nonPortPublicHardwareLeafListFixAvailable(
+          result,
+          offset: diagnostic.problemMessage.offset,
+          length: diagnostic.problemMessage.length,
+        ),
+        isTrue,
+      );
+    },
+  );
 
   test(
     'accepts a getter backed by individually registered list leaves',
@@ -353,8 +356,7 @@ void _expectControlOnly(ResolvedUnitResult result) {
   expect(diagnostics, hasLength(1));
   final lines = result.content.split('\n');
   final annotation = lines.indexWhere(
-    (line) =>
-        line.trim() == '// expect: non_port_public_hardware',
+    (line) => line.trim() == '// expect: non_port_public_hardware',
   );
   expect(annotation, greaterThanOrEqualTo(0));
   expect(
