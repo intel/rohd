@@ -370,7 +370,7 @@ esac
     }
     expect(directories.toSet(), hasLength(2));
     for (final path in directories) {
-      expect(File('$path/design.sv').readAsStringSync(),
+      expect(File('$path/${module.definitionName}.sv').readAsStringSync(),
           contains('VectorArrayFixture'));
     }
     expect(File('${directories.first}/obj_dir/rohd_sim').existsSync(), isFalse);

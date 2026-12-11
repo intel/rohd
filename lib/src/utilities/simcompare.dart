@@ -565,8 +565,9 @@ abstract class SimCompare {
     );
     final withTestbench = !buildOnly || vectors.isNotEmpty;
     const completionMarker = 'ROHD_VERILATOR_VECTORS_PASSED';
+    final topModuleName = moduleName ?? module.definitionName;
     final testbenchName = Uniquifier(reservedNames: {
-      moduleName ?? module.definitionName,
+      topModuleName,
       ...module.subModules.map((child) => child.definitionName),
     }).getUniqueName(initialName: 'rohd_verilator_tb');
     var verilog = generatedVerilog;
@@ -595,7 +596,7 @@ abstract class SimCompare {
         .createTempSync('verilator_')
         .absolute;
     try {
-      final source = File('${directory.path}/design.sv')
+      final source = File('${directory.path}/$topModuleName.sv')
         ..writeAsStringSync(verilog);
       final arguments = [
         if (buildOnly) '--lint-only' else '--binary',
@@ -610,10 +611,7 @@ abstract class SimCompare {
         if (dumpWaves) '--trace',
         '-Wno-fatal',
         '--top-module',
-        if (withTestbench)
-          testbenchName
-        else
-          moduleName ?? module.definitionName,
+        if (withTestbench) testbenchName else topModuleName,
         '--Mdir',
         '${directory.path}/obj_dir',
         ...verilatorExtraArgs,
