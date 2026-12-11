@@ -12,12 +12,12 @@ import 'package:rohd/rohd.dart';
 class DrivenInOut extends Module {
   late final String _outName;
   // expect: non_port_public_hardware
-  LogicNet get out => inOutSource(_outName) as LogicNet;
+  late final LogicNet out;
   final Logic _outDriver = Logic();
 
   DrivenInOut() {
     _outName = 'out';
-    final out = LogicNet();
+    out = LogicNet();
     addInOut(_outName, out, width: 1) <= _outDriver;
   }
 }

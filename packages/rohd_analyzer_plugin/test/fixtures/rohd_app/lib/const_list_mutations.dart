@@ -14,9 +14,8 @@ void drive() {
   vec.add(Const(0, width: 8));
   vec.add(Const(1, width: 8));
 
-  // ignore: rohd_analyzer_plugin/avoid_mutating_const
+  // expect: avoid_mutating_const
   vec[0].inject(2);
   // expect: avoid_mutating_const
-  // ignore: rohd_analyzer_plugin/avoid_mutating_const
   vec[1].put(3);
 }
