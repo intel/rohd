@@ -38,8 +38,7 @@ void main() {
             ReplicationOpModule(Logic(width: originalWidth), multiplier);
         await mod.build();
         await SimCompare.checkFunctionalVector(mod, vectors);
-        final simResult = SimCompare.iverilogVector(mod, vectors);
-        expect(simResult, equals(true));
+        SimCompare.checkIverilogVector(mod, vectors);
       }
 
       test('multiply by a multiplier <1 throws exception', () {

@@ -10,10 +10,12 @@
 @TestOn('vm')
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:rohd/rohd.dart';
 import 'package:rohd/src/utilities/simcompare.dart';
+import 'package:rohd/src/utilities/systemc_toolchain.dart';
 import 'package:test/test.dart';
 
 import 'systemc_test_utils.dart';
@@ -22,6 +24,15 @@ class _ToolPolicyModule extends Module {
   _ToolPolicyModule() : super(name: 'toolPolicyModule') {
     final dataIn = addInput('dataIn', Logic());
     addOutput('dataOut') <= dataIn;
+  }
+}
+
+class _StructuredInoutModule extends Module {
+  _StructuredInoutModule() {
+    final driven =
+        addTypedInOut('driven', LogicStructure([LogicNet(), LogicNet()]));
+    final sensed = addTypedInOut('sensed', driven.clone());
+    sensed <= driven;
   }
 }
 
@@ -45,6 +56,238 @@ void main() {
   });
   tearDownAll(SimCompare.cleanupSystemCCache);
 
+  test('Icarus testbench declares structured inouts as nets', () async {
+    final directory = Directory.systemTemp.createTempSync('rohd_inout_tb_');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final capture = File('${directory.path}/bench.sv');
+    final compiler = File('${directory.path}/iverilog')
+      ..writeAsStringSync('#!/bin/sh\ncp "\$4" "${capture.path}"\n');
+    expect(Process.runSync('chmod', ['+x', compiler.path]).exitCode, 0);
+    final module = _StructuredInoutModule();
+    await module.build();
+
+    expect(
+      SimCompare.iverilogVector(
+        module,
+        [
+          Vector({'driven': 1}, {'sensed': 1})
+        ],
+        buildOnly: true,
+        requireTool: false,
+        skipTool: false,
+        iverilogExecutable: compiler.path,
+      ),
+      isTrue,
+    );
+    final testbench = capture.readAsStringSync();
+    expect(testbench, contains('logic [1:0] driven;'));
+    expect(testbench, contains('wire [1:0] wire__driven;'));
+    expect(testbench, contains('assign wire__driven = driven;'));
+    expect(testbench, contains('wire [1:0] sensed;'));
+    expect(testbench, contains('.driven(wire__driven)'));
+    expect(testbench, contains('.sensed(sensed)'));
+  }, testOn: 'linux || mac-os');
+
+  test('optional tools skip quietly but retain failure diagnostics', () {
+    final directory = Directory.systemTemp.createTempSync('rohd_skip_report_');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final fixture = File('${directory.path}/skip_fixture.dart')
+      ..writeAsStringSync('''
+import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/simcompare.dart';
+import 'package:test/test.dart';
+
+class Fixture extends Module {}
+
+void main() {
+  test('quiet verilator', () {
+    for (var i = 0; i < 3; i++) {
+      expect(SimCompare.checkVerilatorVector(Fixture(), const [],
+        buildOnly: true, requireTool: false,
+        verilatorExecutable: '/rohd/nonexistent/verilator'), isFalse);
+    }
+  });
+  test('quiet systemc', () {
+    expect(SimCompare.checkSystemCVector(Fixture(), const [],
+        requireTool: false, systemcHome: '/rohd/nonexistent/systemc',
+        systemcLib: '/rohd/nonexistent/lib'), isFalse);
+  });
+  test('quiet icarus', () {
+    expect(SimCompare.iverilogVector(Fixture(), const [],
+        requireTool: false, skipTool: false,
+        iverilogExecutable: '/rohd/nonexistent/iverilog'), isNull);
+  });
+  test('diagnostic', () {
+    SimCompare.checkVerilatorVector(Fixture(), const [],
+        buildOnly: true, requireTool: false,
+        verilatorExecutable: '/rohd/nonexistent/verilator');
+    fail('intentional failure');
+  });
+}
+''');
+    ProcessResult runFixture(String name, String reporter) => Process.runSync(
+          'dart',
+          ['test', fixture.path, '--reporter', reporter, '--name', name],
+        );
+
+    final quiet = runFixture('quiet', 'json');
+    expect(quiet.exitCode, 0, reason: '${quiet.stdout}\n${quiet.stderr}');
+    final events = const LineSplitter()
+        .convert(quiet.stdout.toString())
+        .map(jsonDecode)
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    expect(
+        events.where(
+            (event) => event['type'] == 'testDone' && event['skipped'] == true),
+        hasLength(3));
+    expect(
+        events.where((event) =>
+            event['type'] == 'print' && event['messageType'] == 'skip'),
+        isEmpty);
+    expect(quiet.stdout, isNot(contains('Install Verilator')));
+    expect(quiet.stdout, isNot(contains('SystemC headers and library')));
+
+    final failed = runFixture('diagnostic', 'expanded');
+    expect(failed.exitCode, isNot(0));
+    expect(failed.stdout, contains('intentional failure'));
+    expect(failed.stdout, contains('Install Verilator'));
+  });
+
+  test('shared vectors report missing and explicitly disabled Icarus',
+      () async {
+    for (final disabled in [false, true]) {
+      final module = await _buildModule();
+      final report = await SimCompare.checkVectors(
+        module,
+        [
+          Vector({'dataIn': 1}, {'dataOut': 1})
+        ],
+        backends: const {SimCompareBackend.rohd, SimCompareBackend.iverilog},
+        requireIverilog: false,
+        skipIverilog: disabled,
+        iverilogExecutable: '/rohd/nonexistent/iverilog',
+      );
+      expect(report[SimCompareBackend.rohd]!.status,
+          SimCompareBackendStatus.passed);
+      expect(report[SimCompareBackend.iverilog]!.status,
+          SimCompareBackendStatus.skipped);
+      expect(report[SimCompareBackend.iverilog]!.reason,
+          contains(disabled ? 'disabled' : 'not found'));
+      await Simulator.reset();
+    }
+  });
+
+  test('required Icarus cannot be missing or disabled', () async {
+    final module = await _buildModule();
+    for (final disabled in [false, true]) {
+      expect(
+        () => SimCompare.checkIverilogVector(
+          module,
+          const [],
+          requireTool: true,
+          skipTool: disabled,
+          iverilogExecutable: '/rohd/nonexistent/iverilog',
+        ),
+        throwsA(isA<TestFailure>()),
+      );
+    }
+  });
+
+  test('missing vvp skips simulation but not compilation', () async {
+    final module = await _buildModule();
+    final directory = Directory.systemTemp.createTempSync('rohd_iverilog_');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final executable = File('${directory.path}/iverilog')
+      ..writeAsStringSync('#!/bin/sh\nexit 0\n');
+    expect(Process.runSync('chmod', ['+x', executable.path]).exitCode, 0);
+    final reasons = <String>[];
+    expect(
+      SimCompare.iverilogVector(
+        module,
+        const [],
+        requireTool: false,
+        skipTool: false,
+        iverilogExecutable: executable.path,
+        vvpExecutable: '/rohd/nonexistent/vvp',
+        onSkip: reasons.add,
+      ),
+      isNull,
+    );
+    expect(reasons.single, contains('/rohd/nonexistent/vvp'));
+    expect(
+      SimCompare.iverilogVector(
+        module,
+        const [],
+        requireTool: false,
+        skipTool: false,
+        iverilogExecutable: executable.path,
+        vvpExecutable: '/rohd/nonexistent/vvp',
+        buildOnly: true,
+        onSkip: (_) => fail('Build-only checks do not need vvp.'),
+      ),
+      isTrue,
+    );
+  }, testOn: 'linux || mac-os');
+
+  test('Icarus nonzero exit without diagnostics is a failure', () async {
+    final directory = Directory.systemTemp.createTempSync('rohd_iverilog_');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final executable = File('${directory.path}/iverilog')
+      ..writeAsStringSync('#!/bin/sh\nexit 7\n');
+    expect(Process.runSync('chmod', ['+x', executable.path]).exitCode, 0);
+    final module = await _buildModule();
+    expect(
+      SimCompare.iverilogVector(
+        module,
+        const [],
+        requireTool: false,
+        skipTool: false,
+        iverilogExecutable: executable.path,
+        buildOnly: true,
+      ),
+      isFalse,
+    );
+    final compiler = File('${directory.path}/compiler')
+      ..writeAsStringSync('#!/bin/sh\nexit 0\n');
+    expect(Process.runSync('chmod', ['+x', compiler.path]).exitCode, 0);
+    expect(
+      SimCompare.iverilogVector(
+        module,
+        const [],
+        requireTool: false,
+        skipTool: false,
+        iverilogExecutable: compiler.path,
+        vvpExecutable: executable.path,
+      ),
+      isFalse,
+    );
+  }, testOn: 'linux || mac-os');
+
+  test('known Icarus constant-select diagnostics do not interrupt output',
+      () async {
+    final directory = Directory.systemTemp.createTempSync('rohd_iverilog_');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final compiler = File('${directory.path}/iverilog')..writeAsStringSync('''
+#!/bin/sh
+echo 'sorry: constant selects in always_* processes are not currently supported' >&2
+echo 'sorry: constant selects in always_* processes are not fully supported' >&2
+''');
+    expect(Process.runSync('chmod', ['+x', compiler.path]).exitCode, 0);
+    final module = await _buildModule();
+    expect(
+      () => expect(
+        SimCompare.iverilogVector(module, const [],
+            buildOnly: true,
+            requireTool: false,
+            skipTool: false,
+            iverilogExecutable: compiler.path),
+        isTrue,
+      ),
+      prints(isEmpty),
+    );
+  }, testOn: 'linux || mac-os');
+
   test('shared vector defaults skip unavailable SystemC', () async {
     final module = await _buildModule();
     final report = await SimCompare.checkVectors(
@@ -56,6 +299,13 @@ void main() {
 
     expect(report.results.keys, SimCompare.defaultVectorBackends);
     for (final entry in report.results.entries) {
+      if (entry.key == SimCompareBackend.iverilog) {
+        expect(
+            entry.value.status,
+            anyOf(SimCompareBackendStatus.passed,
+                SimCompareBackendStatus.skipped));
+        continue;
+      }
       expect(
         entry.value.status,
         entry.key == SimCompareBackend.systemc && !hasSystemCInstallation
@@ -157,6 +407,37 @@ void main() {
     );
   });
 
+  test('SystemC discovery checks complete installations and detects the ABI',
+      () {
+    final root = Directory.systemTemp.createTempSync('rohd_systemc_paths_');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final include = Directory('${root.path}/include')..createSync();
+    final lib = Directory('${root.path}/lib')..createSync();
+    final header = File('${include.path}/systemc.h');
+    final source = File('${root.path}/symbols.cpp')
+      ..writeAsStringSync('extern "C" void cxx201703L() {}\n');
+    final library = File('${lib.path}/${SystemCToolchain.libraryName}');
+
+    expect(SystemCToolchain.find(include: include.path, lib: lib.path), isNull);
+    header.writeAsStringSync('');
+    final compile = Process.runSync('g++', [
+      '-shared',
+      '-fPIC',
+      source.path,
+      '-o',
+      library.path,
+    ]);
+    expect(compile.exitCode, 0, reason: compile.stderr.toString());
+    final toolchain =
+        SystemCToolchain.find(include: include.path, lib: lib.path);
+    expect(toolchain, isNotNull);
+    expect(toolchain!.cxxStandard, 'c++17');
+    library.writeAsStringSync('not a shared library');
+    expect(() => toolchain.cxxStandard, throwsA(isA<ProcessException>()));
+    header.deleteSync();
+    expect(SystemCToolchain.find(include: include.path, lib: lib.path), isNull);
+  }, testOn: 'linux || mac-os');
+
   test('SystemC compilation failure fails the affected check', () async {
     final module = await _buildModule();
     final installation =
@@ -164,7 +445,20 @@ void main() {
     final include = Directory('${installation.path}/include')..createSync();
     final lib = Directory('${installation.path}/lib')..createSync();
     File('${include.path}/systemc.h').writeAsStringSync('');
-    File('${lib.path}/libsystemc.so').writeAsStringSync('');
+    final source = File('${installation.path}/fake.cpp')
+      ..writeAsStringSync('extern "C" void cxx201703L() {}\n');
+    final library = File('${lib.path}/${SystemCToolchain.libraryName}');
+    final result = Process.runSync('g++', [
+      '-shared',
+      '-fPIC',
+      source.path,
+      '-o',
+      library.path,
+    ]);
+    expect(result.exitCode, 0, reason: result.stderr.toString());
+    final failingCompiler = File('${installation.path}/failing_compiler')
+      ..writeAsStringSync('#!/bin/sh\nexit 1\n');
+    expect(Process.runSync('chmod', ['+x', failingCompiler.path]).exitCode, 0);
 
     try {
       expect(
@@ -174,7 +468,7 @@ void main() {
           systemcHome: include.path,
           systemcLib: lib.path,
           requireTool: true,
-          cxxExecutable: Platform.resolvedExecutable,
+          cxxExecutable: failingCompiler.path,
           usePrecompiledHeader: false,
         ),
         throwsA(isA<TestFailure>()),

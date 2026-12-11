@@ -91,6 +91,18 @@ install(CODE "
 set(INSTALL_BUNDLE_DATA_DIR "${CMAKE_INSTALL_PREFIX}/data")
 set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}/lib")
 
+install(CODE "
+  include(\"${FLUTTER_MANAGED_DIR}/ephemeral/generated_config.cmake\")
+  execute_process(
+    COMMAND bash \"${CMAKE_CURRENT_SOURCE_DIR}/../scripts/stage_linux_bridge.sh\"
+      \"\${FLUTTER_ROOT}/bin/dart\" \"${CMAKE_SYSTEM_PROCESSOR}\"
+      \"\$ENV{DESTDIR}${INSTALL_BUNDLE_LIB_DIR}\"
+    RESULT_VARIABLE wellen_result)
+  if(NOT wellen_result STREQUAL \"0\")
+    message(FATAL_ERROR \"Could not stage the Linux Wellen bridge: \${wellen_result}\")
+  endif()
+" COMPONENT Runtime)
+
 install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 

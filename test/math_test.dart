@@ -116,7 +116,7 @@ void main() {
 
   void checkVerilatorVectors(Module module, List<Vector> vectors) {
     if (!kIsWeb) {
-      expect(SimCompare.checkVerilatorVector(module, vectors), isTrue);
+      SimCompare.checkVerilatorVector(module, vectors);
     }
   }
 

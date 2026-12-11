@@ -440,9 +440,7 @@ void main() {
           isTrue,
         );
       },
-      skip: Process.runSync('which', ['fst2vcd']).exitCode != 0
-          ? 'fst2vcd is not installed'
-          : false,
+      skip: Process.runSync('which', ['fst2vcd']).exitCode != 0,
     );
 
     test(
@@ -500,9 +498,7 @@ void main() {
         }
         expect(mismatches, isEmpty);
       },
-      skip: Process.runSync('which', ['fst2vcd']).exitCode != 0
-          ? 'fst2vcd is not installed'
-          : false,
+      skip: Process.runSync('which', ['fst2vcd']).exitCode != 0,
     );
 
     test(
@@ -531,9 +527,7 @@ void main() {
           isTrue,
         );
       },
-      skip: Process.runSync('which', ['fst2vcd']).exitCode != 0
-          ? 'fst2vcd is not installed'
-          : false,
+      skip: Process.runSync('which', ['fst2vcd']).exitCode != 0,
     );
 
     test('writes valid header block', () {

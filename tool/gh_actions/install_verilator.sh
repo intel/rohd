@@ -11,5 +11,13 @@
 
 set -euo pipefail
 
-sudo -n apt-get install --yes verilator build-essential
+if [ "$(uname -s)" = Darwin ]; then
+  if ! command -v brew >/dev/null 2>&1; then
+    echo 'Homebrew is required to install Verilator on macOS: https://brew.sh/' >&2
+    exit 1
+  fi
+  brew install verilator
+else
+  sudo -n apt-get install --yes verilator build-essential
+fi
 verilator --version

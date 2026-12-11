@@ -169,6 +169,34 @@
             }
         },
         {
+            "label": "Run: macOS Debug",
+            "type": "shell",
+            "command": "bash rohd_devtools_extension/scripts/devtools_run.sh macos-debug",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "focus": true
+            }
+        },
+        {
+            "label": "Run: macOS Release",
+            "type": "shell",
+            "command": "bash rohd_devtools_extension/scripts/devtools_run.sh macos-release",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "focus": true
+            }
+        },
+        {
             "label": "Build: ROHD Live Debugger DevTools Package",
             "type": "shell",
             "command": "make -C rohd_devtools_extension devtools-package",

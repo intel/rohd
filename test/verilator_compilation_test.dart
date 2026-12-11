@@ -153,6 +153,29 @@ void main() {
     return file;
   }
 
+  test('successful lint hides reports but preserves warnings', () async {
+    final executable = fakeExecutable(r'''
+if [ "$1" != "--version" ]; then
+  echo 'Verilation report'
+  echo '%Warning-test: diagnostic' >&2
+fi
+''');
+    final module = ArrayConnectionFixture("{2'h0}");
+    await module.build();
+    expect(
+      () => expect(
+        SimCompare.checkVerilatorVector(
+          module,
+          const [],
+          buildOnly: true,
+          verilatorExecutable: executable.path,
+        ),
+        isTrue,
+      ),
+      prints('%Warning-test: diagnostic\n'),
+    );
+  }, testOn: 'vm && (linux || mac-os)');
+
   test('Verilator accepts an unpacked array concatenation', () async {
     final module = ArrayConnectionFixture("{2'h0}");
     await module.build();
@@ -347,7 +370,7 @@ esac
     }
     expect(directories.toSet(), hasLength(2));
     for (final path in directories) {
-      expect(File('$path/design.sv').readAsStringSync(),
+      expect(File('$path/${module.definitionName}.sv').readAsStringSync(),
           contains('VectorArrayFixture'));
     }
     expect(File('${directories.first}/obj_dir/rohd_sim').existsSync(), isFalse);

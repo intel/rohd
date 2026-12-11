@@ -99,8 +99,7 @@ void main() {
         .writeAsString(SystemVerilogService(top, register: false).output);
     final map = File('${directory.path}/pair_map.v');
     await map.writeAsString(_pairTechmap);
-    Future<ProcessResult> runMiter() =>
-        Process.run(Platform.resolvedExecutable, [
+    Future<ProcessResult> runMiter() => Process.run('dart', [
           File('tool/yosys_netlist_miter.dart').absolute.path,
           netlist.path,
           systemVerilog.path,
@@ -133,8 +132,5 @@ endmodule
     final wrongInterface = await runMiter();
     expect(wrongInterface.exitCode, isNot(0),
         reason: 'Different output widths must not pass the miter.');
-  },
-      skip: available || configuredYosys != null
-          ? false
-          : 'Yosys executable not available');
+  }, skip: !available && configuredYosys == null);
 }

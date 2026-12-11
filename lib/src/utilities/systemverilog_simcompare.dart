@@ -130,7 +130,7 @@ class _SystemVerilogSimCompare {
     RegExp('sorry: Case unique/unique0 qualities are ignored.'),
     RegExp(
       r'sorry: constant selects in always_\* processes'
-      ' are not currently supported',
+      ' are not (currently|fully) supported',
     ),
     RegExp('warning: always_comb process has no sensitivities'),
     RegExp('finish called at'),

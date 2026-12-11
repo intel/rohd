@@ -16,12 +16,36 @@ import 'package:collection/collection.dart';
 import 'package:rohd/rohd.dart';
 import 'package:rohd/src/signals/signals.dart';
 import 'package:rohd/src/synthesizers/systemc/systemc_synthesis_result.dart';
+import 'package:rohd/src/utilities/systemc_toolchain.dart';
 import 'package:rohd/src/utilities/uniquifier.dart';
 import 'package:rohd/src/utilities/web.dart';
 import 'package:test/test.dart';
+// Older test_api releases compatible with Dart 3.6 do not export Invoker.
+// ignore: implementation_imports
+import 'package:test_api/src/backend/invoker.dart' show Invoker;
 
 part 'systemverilog_simcompare.dart';
 part 'systemc_simcompare.dart';
+
+final _optionalToolSkipReasons = Expando<Set<String>>();
+
+/// Marks an optional-tool test skipped without repeating setup instructions.
+///
+/// The reason is retained in the test's diagnostics if it later fails.
+void markOptionalToolTestSkipped(String reason) {
+  final invoker = Invoker.current;
+  if (invoker == null) {
+    throw StateError('Optional-tool skips must be reported inside a test.');
+  }
+  final reasons = _optionalToolSkipReasons[invoker] ??= <String>{};
+  final firstSkip = reasons.isEmpty;
+  if (reasons.add(reason)) {
+    printOnFailure(reason);
+  }
+  if (firstSkip) {
+    invoker.skip();
+  }
+}
 
 /// Returns the vector endpoint named [signalName].
 Logic _vectorEndpoint(Module module, String signalName) =>
@@ -255,6 +279,9 @@ abstract class SimCompare {
   /// together with the backend that failed. [allowIverilogWarnings] and
   /// [dontDeleteSystemCTmpFiles] support existing specialized test fixtures
   /// without requiring separate ordinary backend calls.
+  ///
+  /// Icarus can be disabled locally with `ROHD_SKIP_IVERILOG=1`; its skipped
+  /// status remains available in the returned report.
   static Future<SimCompareReport> checkVectors(
     Module module,
     List<Vector> vectors, {
@@ -265,6 +292,10 @@ abstract class SimCompare {
     String? systemcLib,
     bool? requireVerilator,
     String verilatorExecutable = 'verilator',
+    bool? requireIverilog,
+    bool? skipIverilog,
+    String iverilogExecutable = 'iverilog',
+    String vvpExecutable = 'vvp',
     bool allowIverilogWarnings = false,
     bool dontDeleteSystemCTmpFiles = false,
   }) async {
@@ -318,11 +349,25 @@ abstract class SimCompare {
               );
               continue;
             }
+            String? skipReason;
             checkIverilogVector(
               module,
               vectors,
               allowWarnings: allowIverilogWarnings,
+              requireTool: requireIverilog,
+              skipTool: skipIverilog,
+              iverilogExecutable: iverilogExecutable,
+              vvpExecutable: vvpExecutable,
+              onSkip: (reason) => skipReason = reason,
             );
+            if (skipReason != null) {
+              results[backend] = SimCompareBackendResult._(
+                backend,
+                SimCompareBackendStatus.skipped,
+                skipReason,
+              );
+              continue;
+            }
           case SimCompareBackend.verilator:
             String? skipReason;
             final passed = checkVerilatorVector(
@@ -388,7 +433,7 @@ abstract class SimCompare {
           result.status == SimCompareBackendStatus.skipped ||
           result.status == SimCompareBackendStatus.excluded,
     )) {
-      print(
+      printOnFailure(
         'SimCompare ${result.backend.name} ${result.status.name}: '
         '${result.reason}',
       );
@@ -409,7 +454,7 @@ abstract class SimCompare {
     return SimCompareReport._(results);
   }
 
-  static bool _verilatorExecutableExists(String executable) {
+  static bool _executableExists(String executable) {
     final names = [
       executable,
       if (Platform.isWindows)
@@ -457,7 +502,7 @@ abstract class SimCompare {
     List<Vector> vectors, {
     String? moduleName,
     bool? requireTool,
-    void Function(String) onSkip = markTestSkipped,
+    void Function(String) onSkip = markOptionalToolTestSkipped,
     String verilatorExecutable = 'verilator',
     List<String> verilatorExtraArgs = const [],
     bool dontDeleteTmpFiles = false,
@@ -500,7 +545,7 @@ abstract class SimCompare {
           !(Platform.isWindows && error.errorCode == 3)) {
         rethrow;
       }
-      if (_verilatorExecutableExists(verilatorExecutable)) {
+      if (_executableExists(verilatorExecutable)) {
         rethrow;
       }
       final message = 'Verilator executable "$verilatorExecutable" not found. '
@@ -520,8 +565,9 @@ abstract class SimCompare {
     );
     final withTestbench = !buildOnly || vectors.isNotEmpty;
     const completionMarker = 'ROHD_VERILATOR_VECTORS_PASSED';
+    final topModuleName = moduleName ?? module.definitionName;
     final testbenchName = Uniquifier(reservedNames: {
-      moduleName ?? module.definitionName,
+      topModuleName,
       ...module.subModules.map((child) => child.definitionName),
     }).getUniqueName(initialName: 'rohd_verilator_tb');
     var verilog = generatedVerilog;
@@ -550,7 +596,7 @@ abstract class SimCompare {
         .createTempSync('verilator_')
         .absolute;
     try {
-      final source = File('${directory.path}/design.sv')
+      final source = File('${directory.path}/$topModuleName.sv')
         ..writeAsStringSync(verilog);
       final arguments = [
         if (buildOnly) '--lint-only' else '--binary',
@@ -565,10 +611,7 @@ abstract class SimCompare {
         if (dumpWaves) '--trace',
         '-Wno-fatal',
         '--top-module',
-        if (withTestbench)
-          testbenchName
-        else
-          moduleName ?? module.definitionName,
+        if (withTestbench) testbenchName else topModuleName,
         '--Mdir',
         '${directory.path}/obj_dir',
         ...verilatorExtraArgs,
@@ -580,8 +623,7 @@ abstract class SimCompare {
           reason: 'Verilator compilation failed.\n'
               'Command: $verilatorExecutable ${arguments.join(' ')}\n'
               '$diagnostics');
-      final warnings =
-          buildOnly ? diagnostics : result.stderr.toString().trim();
+      final warnings = result.stderr.toString().trim();
       if (warnings.isNotEmpty) {
         print(warnings);
       }
@@ -691,13 +733,15 @@ abstract class SimCompare {
   static final List<RegExp> _knownWarnings = [
     RegExp('sorry: Case unique/unique0 qualities are ignored.'),
     RegExp(r'sorry: constant selects in always_\* processes'
-        ' are not currently supported'),
+        ' are not (currently|fully) supported'),
     RegExp('warning: always_comb process has no sensitivities'),
     RegExp('finish called at'),
   ];
 
-  /// Executes [vectors] against the Icarus Verilog simulator and checks
-  /// that it passes.
+  /// Executes [vectors] against Icarus Verilog and checks that it passes.
+  ///
+  /// A skipped check is reported through [onSkip]. [requireTool], [skipTool],
+  /// and the executable paths override the default availability policy.
   static void checkIverilogVector(
     Module module,
     List<Vector> vectors, {
@@ -709,6 +753,11 @@ abstract class SimCompare {
     bool maskKnownWarnings = true,
     bool enableChecking = true,
     bool buildOnly = false,
+    bool? requireTool,
+    bool? skipTool,
+    String iverilogExecutable = 'iverilog',
+    String vvpExecutable = 'vvp',
+    void Function(String) onSkip = markOptionalToolTestSkipped,
     SystemVerilogSynthesizerConfiguration synthesizerConfiguration =
         const SystemVerilogSynthesizerConfiguration(),
   }) {
@@ -720,8 +769,13 @@ abstract class SimCompare {
         allowWarnings: allowWarnings,
         maskKnownWarnings: maskKnownWarnings,
         buildOnly: buildOnly,
+        requireTool: requireTool,
+        skipTool: skipTool,
+        iverilogExecutable: iverilogExecutable,
+        vvpExecutable: vvpExecutable,
+        onSkip: onSkip,
         synthesizerConfiguration: synthesizerConfiguration);
-    if (enableChecking) {
+    if (enableChecking && result != null) {
       expect(result, true);
     }
   }
@@ -735,12 +789,8 @@ abstract class SimCompare {
       final signal = _vectorEndpoint(module, signalName);
       final isOutput = module.tryOutput(signalName) != null;
 
-      final signalType = signalTypeOverride ??
-          ((isOutput ||
-                  signal is LogicNet ||
-                  (signal is BaseLogicArray && signal.isNet))
-              ? 'wire'
-              : 'logic');
+      final signalType =
+          signalTypeOverride ?? (isOutput || signal.isNet ? 'wire' : 'logic');
 
       if (adjust != null) {
         signalName = adjust(signalName);
@@ -837,8 +887,13 @@ abstract class SimCompare {
     );
   }
 
-  /// Executes [vectors] against the Icarus Verilog simulator.
-  static bool iverilogVector(
+  /// Executes [vectors] against Icarus Verilog, or returns null when skipped.
+  ///
+  /// Missing tools are optional locally. Set `ROHD_SKIP_IVERILOG=1` to skip
+  /// an installed but incompatible simulator. Icarus is required when
+  /// `ROHD_REQUIRE_IVERILOG=1` or `CI=true`, unless [requireTool] overrides
+  /// that policy. Required tools cannot be skipped.
+  static bool? iverilogVector(
     Module module,
     List<Vector> vectors, {
     String? moduleName,
@@ -848,12 +903,37 @@ abstract class SimCompare {
     bool allowWarnings = false,
     bool maskKnownWarnings = true,
     bool buildOnly = false,
+    bool? requireTool,
+    bool? skipTool,
+    String iverilogExecutable = 'iverilog',
+    String vvpExecutable = 'vvp',
+    void Function(String) onSkip = markOptionalToolTestSkipped,
     SystemVerilogSynthesizerConfiguration synthesizerConfiguration =
         const SystemVerilogSynthesizerConfiguration(),
   }) {
     if (kIsWeb) {
       // if running in web mode, then we can't run icarus verilog
       return true;
+    }
+
+    final required = requireTool ??
+        (Platform.environment['ROHD_REQUIRE_IVERILOG'] == '1' ||
+            Platform.environment['CI'] == 'true');
+    final disabled =
+        skipTool ?? Platform.environment['ROHD_SKIP_IVERILOG'] == '1';
+    final missing = [
+      if (!_executableExists(iverilogExecutable)) iverilogExecutable,
+      if (!buildOnly && !_executableExists(vvpExecutable)) vvpExecutable,
+    ];
+    if (disabled || missing.isNotEmpty) {
+      final reason = disabled
+          ? 'Icarus Verilog checks disabled by ROHD_SKIP_IVERILOG=1.'
+          : 'Icarus Verilog tools not found: ${missing.join(', ')}.';
+      if (required) {
+        fail(reason);
+      }
+      onSkip(reason);
+      return null;
     }
 
     final (
@@ -895,9 +975,6 @@ abstract class SimCompare {
     ].join('\n');
 
     Directory(dir).createSync(recursive: true);
-    File(tmpTestFile).writeAsStringSync(testbench);
-    final compileResult = Process.runSync('iverilog',
-        ['-g2012', '-o', tmpOutput, ...iverilogExtraArgs, tmpTestFile]);
     bool printIfContentsAndCheckError(dynamic output) {
       final maskedOutput = output
           .toString()
@@ -926,36 +1003,44 @@ abstract class SimCompare {
           caseSensitive: false));
     }
 
-    if (printIfContentsAndCheckError(compileResult.stdout)) {
-      return false;
-    }
-    if (printIfContentsAndCheckError(compileResult.stderr)) {
-      return false;
-    }
-
-    if (!buildOnly) {
-      final simResult = Process.runSync('vvp', [tmpOutput]);
-      if (printIfContentsAndCheckError(simResult.stdout)) {
+    try {
+      File(tmpTestFile).writeAsStringSync(testbench);
+      final compileResult = Process.runSync(iverilogExecutable,
+          ['-g2012', '-o', tmpOutput, ...iverilogExtraArgs, tmpTestFile]);
+      final compileStdoutError =
+          printIfContentsAndCheckError(compileResult.stdout);
+      final compileStderrError =
+          printIfContentsAndCheckError(compileResult.stderr);
+      if (compileResult.exitCode != 0 ||
+          compileStdoutError ||
+          compileStderrError) {
         return false;
       }
-      if (printIfContentsAndCheckError(simResult.stderr)) {
-        return false;
-      }
-    }
 
-    if (!dontDeleteTmpFiles) {
-      try {
-        File(tmpOutput).deleteSync();
-        File(tmpTestFile).deleteSync();
-        if (dumpWaves) {
-          File(tmpVcdFile).deleteSync();
+      if (!buildOnly) {
+        final simResult = Process.runSync(vvpExecutable, [tmpOutput]);
+        final simStdoutError = printIfContentsAndCheckError(simResult.stdout);
+        final simStderrError = printIfContentsAndCheckError(simResult.stderr);
+        if (simResult.exitCode != 0 || simStdoutError || simStderrError) {
+          return false;
         }
-      } on Exception catch (e) {
-        print("Couldn't delete: $e");
-        return false;
+      }
+
+      return true;
+    } finally {
+      if (!dontDeleteTmpFiles) {
+        for (final path in [
+          tmpOutput,
+          tmpTestFile,
+          if (dumpWaves) tmpVcdFile,
+        ]) {
+          final file = File(path);
+          if (file.existsSync()) {
+            file.deleteSync();
+          }
+        }
       }
     }
-    return true;
   }
 
   /// Removes cached SystemC build artifacts, optionally preserving PCH files.
@@ -976,7 +1061,7 @@ abstract class SimCompare {
           String? systemcHome,
           String? systemcLib,
           bool? requireTool,
-          void Function(String) onSkip = markTestSkipped,
+          void Function(String) onSkip = markOptionalToolTestSkipped,
           String cxxExecutable = 'g++',
           bool usePrecompiledHeader = true,
           SystemCSynthesizerConfiguration synthesizerConfiguration =
@@ -1017,7 +1102,7 @@ abstract class SimCompare {
           String? systemcLib,
           bool buildOnly = false,
           bool? requireTool,
-          void Function(String) onSkip = markTestSkipped,
+          void Function(String) onSkip = markOptionalToolTestSkipped,
           String cxxExecutable = 'g++',
           bool usePrecompiledHeader = true,
           SystemCSynthesizerConfiguration synthesizerConfiguration =
@@ -1047,7 +1132,7 @@ abstract class SimCompare {
           String? systemcHome,
           String? systemcLib,
           bool? requireTool,
-          void Function(String) onSkip = markTestSkipped,
+          void Function(String) onSkip = markOptionalToolTestSkipped,
           String cxxExecutable = 'g++',
           bool usePrecompiledHeader = true,
           SystemCSynthesizerConfiguration synthesizerConfiguration =

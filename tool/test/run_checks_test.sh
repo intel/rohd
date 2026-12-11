@@ -15,6 +15,9 @@
 
 set -euo pipefail
 
+unset CI ROHD_SKIP_IVERILOG ROHD_REQUIRE_IVERILOG ROHD_REQUIRE_VERILATOR
+unset FAIL_STEP IVERILOG_STATUS VM_STATUS FFI_STATUS NODE_STATUS
+
 readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 readonly FIXTURE="$(mktemp -d)"
@@ -57,6 +60,11 @@ readonly COMMON_STEPS=$'install_dependencies.sh\nverify_formatting.sh\nanalyze_s
 run_case 0
 [[ "$(cat "$CHECK_LOG")" == "$COMMON_STEPS"$'\niverilog\nverilator\nrun_tests.sh\ncleanup_systemc_tmp.sh\ncheck_tmp_test.sh' ]]
 
+export CI=true
+run_case 0
+[[ "$(cat "$CHECK_LOG")" == "$COMMON_STEPS"$'\niverilog\nverilator\nrun_tests.sh\ncleanup_systemc_tmp.sh\ncheck_tmp_test.sh' ]]
+unset CI
+
 run_case 0 --skip-tests
 [[ "$(cat "$CHECK_LOG")" == "$COMMON_STEPS"$'\ncleanup_systemc_tmp.sh\ncheck_tmp_test.sh' ]]
 grep -Fq 'Skipping tests and simulator prerequisites' "$FIXTURE/output"
@@ -68,9 +76,23 @@ run_case 0 --skip-tests
 unset FAIL_STEP
 
 rm "$FIXTURE/bin/verilator"
-export IVERILOG_STATUS=1 ROHD_REQUIRE_VERILATOR=1
+export IVERILOG_STATUS=1
 run_case 0 --skip-tests
 [[ "$(cat "$CHECK_LOG")" == "$COMMON_STEPS"$'\ncleanup_systemc_tmp.sh\ncheck_tmp_test.sh' ]]
+run_case 0
+[[ "$(cat "$CHECK_LOG")" == "$COMMON_STEPS"$'\niverilog\nrun_tests.sh\ncleanup_systemc_tmp.sh\ncheck_tmp_test.sh' ]]
+grep -Fq 'Icarus Verilog not found' "$FIXTURE/output"
+export CI=true
+run_case 1
+[[ "$(cat "$CHECK_LOG")" == "$COMMON_STEPS"$'\niverilog' ]]
+grep -Fq 'Icarus Verilog is required' "$FIXTURE/output"
+run_case 0 --skip-tests
+unset CI
+export ROHD_REQUIRE_IVERILOG=1
+run_case 1
+[[ "$(cat "$CHECK_LOG")" == "$COMMON_STEPS"$'\niverilog' ]]
+unset ROHD_REQUIRE_IVERILOG
+export ROHD_REQUIRE_VERILATOR=1
 run_case 1
 [[ "$(cat "$CHECK_LOG")" == "$COMMON_STEPS"$'\niverilog' ]]
 unset IVERILOG_STATUS ROHD_REQUIRE_VERILATOR

@@ -1,4 +1,4 @@
-// Copyright (C) 2023 Intel Corporation
+// Copyright (C) 2023-2026 Intel Corporation
 // SPDX-License-Identifier: BSD-3-Clause
 //
 // isin_test.dart
@@ -83,8 +83,7 @@ void main() {
             {'a': 5, 'list_element_0': 1, 'list_element_1': 2}, {'a_is_in': 0})
       ];
       await SimCompare.checkFunctionalVector(gtm, vectors);
-      final simResult = SimCompare.iverilogVector(gtm, vectors);
-      expect(simResult, equals(true));
+      SimCompare.checkIverilogVector(gtm, vectors);
     });
 
     test('Logic isIn in Int list', () async {
@@ -95,8 +94,7 @@ void main() {
         Vector({'a': 5}, {'a_is_in': 1}),
       ];
       await SimCompare.checkFunctionalVector(gtm, vectors);
-      final simResult = SimCompare.iverilogVector(gtm, vectors);
-      expect(simResult, equals(true));
+      SimCompare.checkIverilogVector(gtm, vectors);
     });
 
     test('Logic `Not` isIn Int list', () async {
@@ -107,8 +105,7 @@ void main() {
         Vector({'a': 1}, {'a_is_in': 0}),
       ];
       await SimCompare.checkFunctionalVector(gtm, vectors);
-      final simResult = SimCompare.iverilogVector(gtm, vectors);
-      expect(simResult, equals(true));
+      SimCompare.checkIverilogVector(gtm, vectors);
     });
 
     test('Logic isIn Mixed list', () async {
@@ -127,8 +124,7 @@ void main() {
             {'a': 6, 'list_element_0': 1, 'list_element_1': 2}, {'a_is_in': 0}),
       ];
       await SimCompare.checkFunctionalVector(gtm, vectors);
-      final simResult = SimCompare.iverilogVector(gtm, vectors);
-      expect(simResult, equals(true));
+      SimCompare.checkIverilogVector(gtm, vectors);
     });
   });
 }

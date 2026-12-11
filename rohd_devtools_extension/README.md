@@ -142,6 +142,13 @@ To test a checkout instead, use a `path:` dependency pointing to its
 repository root; `make -C rohd_devtools_extension devtools-package-check`
 checks discovery and assets without publishing.
 
+JavaScript is the default for this embedded extension. To test an explicit
+WASM build with a JavaScript fallback, run
+`make -C rohd_devtools_extension devtools-package DEVTOOLS_EXTENSION_WASM=1`.
+With `flutter_rust_bridge` 2.13.0 the JavaScript build's WASM dry run can
+flag an interop check in the dependency. The explicit WASM build and the
+Wellen browser tests check compilation and bridge behavior separately.
+
 The normal user flow is through Flutter DevTools:
 
 1. Start debugging a ROHD program.
@@ -279,6 +286,44 @@ or downloads the selected commit's General CI artifact when CI source mode is
 selected. No bridge version is pinned independently by the debugger.
 Python 3 is required for artifact installation and verification.
 
+With the prepared `dart_wellen` package, `make linux` stages the verified
+Linux x64 bridge in the app bundle's `lib/` directory. If an older package
+has no native artifact installer, the build warns and leaves the bundle
+without a Wellen bridge; set `DART_WELLEN_LIBRARY` to a compatible library
+path at runtime or use a prepared package.
+
+For macOS, install Xcode and CocoaPods, then run the following. With no
+viewer overrides and `PUB_HOSTED_URL` unset, Pub resolves the viewers and the
+prepared `dart_wellen` package from Pub.dev.
+
+```bash
+cd rohd_devtools_extension
+make macos-debug
+make macos-run-debug
+```
+
+`make macos-release` and `make macos-run-release` select release mode.
+From the ROHD workspace in VS Code, use **Tasks: Run Task** and select
+**Run: macOS Debug** or **Run: macOS Release**. Both tasks use the current
+dependency selection and run the standalone app through Flutter.
+
+To open an already-built debug bundle from the extension directory, run:
+
+```bash
+open build/macos/Build/Products/Debug/rohd_devtools_extension.app
+```
+
+For a release bundle, replace `Debug` with `Release`.
+
+The Xcode build stages the matching arm64 and/or x86_64 Wellen library
+from the selected package, combines the libraries when necessary, and signs
+the result inside the app bundle. It does not compile Wellen. The hosted
+`dart_wellen` 0.1.5 package includes the installer and native libraries for
+macOS arm64, macOS x64, and Linux x64.
+The macOS runner is not sandboxed so local waveform files and VM service
+connections work as in the standalone Linux app. It is not configured for
+Mac App Store distribution or notarization.
+
 Git viewer revisions are also consumer dependencies, not source-build requests.
 A revision selected for compatibility testing must contain the artifact manifest
 and installer from `dart_wellen`. The producer's General push workflow must
@@ -289,8 +334,8 @@ The producer records actual build checksums in `tool/bridge_artifacts.build.json
 included in hosted packages and installed from the Git bundle's JSON sidecar.
 Runtime bytes are checked against that metadata, not a local developer's
 compiled WASM hash committed in source.
-The minimum `dart_wellen` version is 0.1.3; older hosted packages predate the
-current Flutter Rust Bridge dependency set and artifact contract.
+The minimum `dart_wellen` version is 0.1.5 so hosted builds use the release
+that includes both the verified web runtime and all three native libraries.
 
 `web/dart_wellen` is ignored generated staging output, refreshed from the selected
 `dart_wellen` package before builds and runs. Viewer binaries are not checked

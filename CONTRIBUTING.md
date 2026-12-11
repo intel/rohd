@@ -42,9 +42,46 @@ The [ROHD Forum](https://intel.github.io/rohd-website/forum/rohd-forum/) is a pe
 
 You must have [Dart](https://dart.dev/) installed on your system to use ROHD. You can find detailed instructions for how to install Dart here: <https://dart.dev/get-dart>
 
-To run the complete ROHD test suite for development, you need to install [Icarus Verilog](https://steveicarus.github.io/iverilog/). It is used to compare SystemVerilog functionality with the ROHD simulator functionality. Installation instructions are available here: <https://iverilog.fandom.com/wiki/Installation_Guide>
+[Icarus Verilog](https://steveicarus.github.io/iverilog/),
+[Verilator](https://verilator.org/guide/latest/install.html), and SystemC are
+optional for local development. They provide additional generated-code and
+simulation coverage; CI requires them, and the Codespaces setup installs them.
+Icarus installation instructions are available at
+<https://iverilog.fandom.com/wiki/Installation_Guide>.
 
-Some tests also use [Verilator](https://verilator.org/guide/latest/install.html). It is optional for local development: tests that need it are skipped when it is not installed. CI requires it, and the Codespaces setup installs it for you.
+On macOS, install the optional Verilator and SystemC tools with
+[Homebrew](https://brew.sh/):
+
+```shell
+bash tool/gh_actions/install_verilator.sh
+bash tool/gh_actions/install_systemc.sh
+```
+
+SystemC discovery checks the standard Apple Silicon and Intel Homebrew
+prefixes. Xcode Command Line Tools are needed for C++ compilation. For a
+custom SystemC installation, the comparison APIs accept `systemcHome` (the
+header directory) and `systemcLib` (the library directory).
+
+General CI runs the direct VM and Node project test suites on Linux and
+Apple Silicon macOS. The dev-container tests and coverage workflow run only
+on Linux.
+
+To require both tools when validating a local installation, run:
+
+```shell
+ROHD_REQUIRE_SYSTEMC=1 ROHD_REQUIRE_VERILATOR=1 dart test test/systemc_simcompare_test.dart test/systemc_ffi_cosim_test.dart test/verilator_compilation_test.dart
+```
+
+Node.js 24 is optional for running tests on the Node platform. On macOS with
+[Homebrew](https://brew.sh/) or on Debian/Ubuntu, install it with:
+
+```shell
+bash tool/gh_actions/install_node.sh
+```
+
+On macOS, the installer prints a command to add Node.js to the current
+shell's `PATH`. Add that command to your shell configuration to use it in
+future shells. Then run Node-platform tests with `dart test --platform node`.
 
 ### Setup Recommendations
 
@@ -77,9 +114,57 @@ flutter pub get
 dart test
 ```
 
-The repository is a Pub workspace and includes Flutter packages. Run
-`flutter pub get` from the repository root to resolve all in-repository
-packages together.
+Missing Icarus and Verilator tools skip their checks locally. To bypass an
+installed but incompatible Icarus, set `ROHD_SKIP_IVERILOG=1`. For a quieter
+run without tests tagged for Verilator, use:
+
+```shell
+ROHD_SKIP_IVERILOG=1 dart test --exclude-tags verilator
+```
+
+Omit the environment variable to use an installed Icarus. The Verilator tag
+excludes tagged tests, but some tests also contain untagged Verilator checks;
+those checks are skipped when Verilator is missing. Tests that combine native
+ROHD checks with optional simulator checks still run their ROHD assertions,
+although the test may be reported as skipped when a backend is unavailable.
+Missing Icarus, Verilator and SystemC checks contribute to the skipped-test count
+without repeatedly printing installation instructions; their skip reasons are
+included in diagnostics if the test fails.
+Tests requiring `fst2vcd` or Yosys are also counted as skipped when those tools
+are absent, without printing a reason for each test. A known array-collapsing
+test is skipped independently of tool availability.
+Shared vector checks expose each backend's status in their result and report
+skipped backends when a comparison fails. These options reduce
+external-simulator coverage. Set
+`ROHD_REQUIRE_IVERILOG=1` to make missing or explicitly disabled Icarus tools
+a failure.
+
+The repository is a Pub workspace that includes a Flutter app in
+`rohd_devtools_extension/` and Flutter packages. Run `flutter pub get` from
+the repository root to resolve all in-repository packages together.
+
+For Dart-only ROHD work, you can instead temporarily move the root
+`pubspec_overrides.yaml` aside and resolve the root package with Dart:
+
+```shell
+mv pubspec_overrides.yaml pubspec_overrides.yaml.bak
+dart pub get
+```
+
+This removes the workspace membership, so dependencies resolve normally
+instead of using the local workspace packages. Analyze Dart directories
+individually rather than running `dart analyze` at the repository root, which
+also includes the Flutter app and other workspace packages:
+
+```shell
+dart analyze lib
+dart analyze test
+dart analyze tool
+```
+
+Analyze other Dart directories as needed. Restore the workspace configuration
+with `mv pubspec_overrides.yaml.bak pubspec_overrides.yaml`, then run
+`flutter pub get` from the root to use the full workspace again.
 
 For AI-assisted hardware modeling, the repository includes a
 [ROHD hardware skill](.github/skills/rohd-hardware/SKILL.md). The user guide
