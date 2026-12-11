@@ -44,6 +44,13 @@ rm leftover.vcd
 
 mkdir tmp_test
 run_case 0 'directory "tmp_test" is empty'
+mkdir tmp_test/pch
+touch tmp_test/pch/systemc.h.gch
+run_case 0 'directory "tmp_test" is empty'
+touch tmp_test/output.txt
+run_case 1 'directory "tmp_test" is not empty'
+rm tmp_test/output.txt tmp_test/pch/systemc.h.gch
+rmdir tmp_test/pch
 touch leftover.vcd
 run_case 1 'VCD files found in the root directory'
 rm leftover.vcd
