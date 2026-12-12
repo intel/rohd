@@ -15,7 +15,7 @@ they do not publish packages, create tags, or push changes.
 | [rohd_devtools_widgets](../packages/rohd_devtools_widgets) | Its package directory: `flutter pub publish` | Its `pubspec.yaml` | `rohd_devtools_widgets-v<version>` |
 | [rohd_source_navigator](../packages/rohd_source_navigator) | Its package directory: `dart pub publish` | Its `pubspec.yaml` | `rohd_source_navigator-v<version>` |
 | [rohd_live_debugger](../packages/rohd_live_debugger) | Its package directory: `dart pub publish` | Its `pubspec.yaml`, synchronized with the DevTools config and app | `rohd_live_debugger-v<version>` |
-| [ROHD VS Code extension](../rohd_extension) | VS Code Marketplace | `rohd_extension/pubspec.yaml` | `rohd-vscode-v<version>` |
+| [ROHD VS Code extension](../rohd_extension) | VS Code Marketplace | `rohd_extension/pubspec.yaml` | `rohd-tools-v<version>` |
 
 The [DevTools application](../rohd_devtools_extension) is private; its web build
 ships in `rohd_live_debugger`. It has no separate pub.dev release or tag.
@@ -74,8 +74,19 @@ the old extension before the debugger to avoid duplicate tabs.
    from upstream `main`, verifies its source commit and configuration,
    smoke-tests it, and installs it into the debugger package. The artifact must
    match the current upstream `main`; debugger implementation changes must land
-   on `main` and its artifact workflow must complete first. ROHD-only
-   preparation does not fetch this artifact.
+   on `main` and its artifact workflow must complete first. Confirm the
+   artifact build (`tool/gh_actions/devtool/smoke_test_local_packages.sh`)
+   consumes hosted viewer packages rather than pinned git overrides. The
+   bundled `extension/devtools/build/` payload is a platform-independent
+   Flutter Web build (~17 MB compressed due to CanvasKit, assets, and
+   `dart_wellen` WASM); native desktop libraries remain in the hosted viewer
+   packages and are not stored in the `artifacts` branch. To double-check
+   freshness locally before publishing, inspect
+   `packages/rohd_live_debugger/extension/devtools/build/version.json`,
+   `packages/rohd_live_debugger/extension/devtools/config.yaml`, and confirm
+   `main.dart.js` matches `intel/rohd`'s `artifacts` branch whose parent commit
+   (`FETCH_HEAD^`) is the release `main` commit. ROHD-only preparation does not
+   fetch this artifact.
 5. Review the working tree and the archive dry runs. To check archives without
    preparing metadata:
 
@@ -115,15 +126,24 @@ manifests. Pana score gates are defined in
 ## Manual Pub.dev Publication
 
 Only a maintainer publishes, after reviewing the archive and confirming that
-required dependency versions are available. Run `dart pub publish` from the
-selected package directory, or `flutter pub publish` for widgets.
+required dependency versions are available. Because the checkout's root
+`pubspec_overrides.yaml` includes the Flutter `rohd_devtools_extension` app in
+the Pub workspace, running `dart pub get` or `dart pub publish` from any
+`resolution: workspace` package (including pure-Dart nested packages such as
+`rohd_live_debugger`) fails with *"Because `rohd_devtools_extension` requires
+the Flutter SDK, version solving failed."* Use `flutter pub publish` (and
+`flutter pub get` / `flutter pub publish --dry-run`) whenever publishing from a
+workspace checkout with `pubspec_overrides.yaml` present.
 
 The root `.pubignore` excludes `/packages/` from the ROHD archive. Pub also
 applies that rule when publishing a package within `packages/`, so temporarily
 remove **only** the `/packages/` line before publishing a nested package.
 Restore it immediately afterward, even on failure. Confirm it is restored
-before a root ROHD dry run or publication. The temporary ignore edit does not
-change the release source commit.
+before a root ROHD dry run or publication. If you forget to remove `/packages/`
+before publishing `rohd_live_debugger`, Pub fails with the misleading error
+*"The folder `extension/devtools` should contain both a `config.yaml` file and
+a non-empty `build` directory"* even when both exist on disk. The temporary
+ignore edit does not change the release source commit.
 
 `check_release.sh` performs this toggle automatically for nested-package dry
 runs and restores the original file. Do not edit `.pubignore` or run another
@@ -161,6 +181,22 @@ Publish the GitHub release after the pub.dev version is available. GitHub source
 archives contain the whole repository, not just the component. Tags and GitHub
 releases do not themselves publish to pub.dev or the Marketplace.
 
+When creating tags through the GitHub Releases UI:
+
+- Verify the tag does not already exist before publishing. If a stale tag with
+  the same name exists on an older commit, GitHub silently attaches the new
+  release to that old commit instead of `main`. Deleting a GitHub Release does
+  not delete its underlying Git tag: delete the release first, then delete the
+  stale tag under **Releases → Tags** before re-creating the release.
+- **Release ROHD VS Code Extension** triggers on every published release and
+  intentionally reports **skipped** unless the tag starts with
+  `rohd-tools-v` (hyphen, not underscore `rohd_tools-v`).
+- Publishing a `rohd-tools-v<version>` release via the GitHub UI triggers both
+  **Release ROHD VS Code Extension** (attaches the `.vsix` and `.sha256` to the
+  release) and **Extension release artifact** (triggered by the tag push; its
+  Actions run title displays the commit message rather than the tag name, which
+  can resemble a PR run even though it only builds the VSIX artifact).
+
 ## VS Code Publication
 
 1. Set the version in `rohd_extension/pubspec.yaml`, run
@@ -178,15 +214,21 @@ releases do not themselves publish to pub.dev or the Marketplace.
 3. Confirm the `intel-corporation` Marketplace publisher has an authorized
    maintainer and that both `intel-corporation.rohd-schematic-viewer` and
    `intel-corporation.rohd-wave-viewer` are public. The new
-   `intel-corporation.rohd` listing does not update the older `rohd.rohd`
+   `intel-corporation.rohd-tools` listing does not update the older `rohd.rohd`
    listing; deprecate the old listing with a migration message after the new
    one is public, rather than deleting it.
-4. Tag the reviewed commit `rohd-vscode-v<version>`. Wait for **Extension
-   release artifact** to verify the listing prerequisites, build the VSIX, and
-   upload the VSIX and checksum as a 90-day Actions artifact. Download that
-   artifact, verify its checksum, and smoke-test the exact VSIX in VS Code.
-   An authorized Marketplace administrator uploads that same VSIX, not the
-   artifact ZIP or a rebuilt binary.
+4. Tag the reviewed commit `rohd-tools-v<version>` (note the hyphen between
+   `rohd` and `tools`; `rohd_tools-v<version>` is ignored by both workflows).
+   Wait for **Extension release artifact** to verify the listing prerequisites,
+   build the VSIX, and upload the VSIX and checksum as a 90-day Actions
+   artifact. Download that artifact, verify its checksum, and smoke-test the
+   exact VSIX in VS Code. An authorized Marketplace administrator uploads that
+   same VSIX, not the artifact ZIP or a rebuilt binary.
+   (If you tag via the GitHub Releases UI instead of pushing the tag first,
+   you can run **Actions → Extension release artifact → Run workflow** on
+   `main` to smoke-test the VSIX before publishing the GitHub release, or
+   publish the `rohd-tools-v<version>` release directly to trigger both
+   workflows.)
 5. Publish the GitHub release for the tag, without marking it as latest. Wait
    for **Release ROHD VS Code Extension** to attach the VSIX and checksum.
    Workflows do not publish to the Marketplace or create tags or releases.
