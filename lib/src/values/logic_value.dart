@@ -1488,7 +1488,7 @@ abstract class LogicValue implements Comparable<LogicValue> {
   /// of a [bool].  It does a logical comparison of the two values, rather
   /// than exact equality.  For example, if one of the two values is invalid,
   /// [eq] will return `x`.
-  LogicValue eq(dynamic other) => _doCompare(other, (a, b) => a == b);
+  LogicValue eq(dynamic other) => _doEquality(other, equal: true);
 
   /// Not equal-to operation.
   ///
@@ -1496,7 +1496,33 @@ abstract class LogicValue implements Comparable<LogicValue> {
   /// instead of a [bool]. It does a logical comparison of the two values,
   /// rather than exact inequality.  For example, if one of the two values is
   /// invalid, [neq] will return `x`.
-  LogicValue neq(dynamic other) => _doCompare(other, (a, b) => a != b);
+  LogicValue neq(dynamic other) => _doEquality(other, equal: false);
+
+  /// Shared implementation of [eq] and [neq].
+  ///
+  /// As in SystemVerilog, if any pair of bits that are both known differ,
+  /// the operands are known to be unequal even when other bits are invalid.
+  LogicValue _doEquality(dynamic other, {required bool equal}) {
+    final result = _doCompare(other, (a, b) => equal ? a == b : a != b);
+    if (result.isValid ||
+        !(other is LogicValue || other is int || other is BigInt)) {
+      return result;
+    }
+
+    final otherValue = other is LogicValue
+        ? other
+        : (other is BigInt
+            ? LogicValue.ofBigInt(other, width, allowTruncation: true)
+            : LogicValue.ofInt(other as int, width, allowTruncation: true));
+    for (var i = 0; i < width; i++) {
+      final a = this[i];
+      final b = otherValue[i];
+      if (a.isValid && b.isValid && a != b) {
+        return equal ? LogicValue.zero : LogicValue.one;
+      }
+    }
+    return result;
+  }
 
   /// Power operation.
   ///
@@ -1624,10 +1650,8 @@ abstract class LogicValue implements Comparable<LogicValue> {
   LogicValue _shiftHuge(_ShiftType direction) {
     if (direction == _ShiftType.arithmeticRight &&
         this[-1] != LogicValue.zero) {
-      return LogicValue.filled(
-        width,
-        this[-1].isValid ? LogicValue.one : LogicValue.x,
-      );
+      // shifted-in bits copy the sign bit, whether it is 1, x, or z
+      return LogicValue.filled(width, this[-1]);
     } else {
       return LogicValue.filled(width, LogicValue.zero);
     }
