@@ -14,12 +14,12 @@ readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 readonly WORKFLOW="$REPO_ROOT/.github/workflows/extension_artifact.yml"
 
 grep -F "name: Extension release artifact" "$WORKFLOW" > /dev/null
-grep -F "'rohd-vscode-v*.*.*'" "$WORKFLOW" > /dev/null
+grep -F "'rohd-tools-v*.*.*'" "$WORKFLOW" > /dev/null
 grep -F "workflow_dispatch:" "$WORKFLOW" > /dev/null
 grep -F "make verify-extension-version" "$WORKFLOW" > /dev/null
 grep -F "verify_extension_pack.sh --verify-published" "$WORKFLOW" > /dev/null
 grep -F "package_vscode.sh" "$WORKFLOW" > /dev/null
-grep -F 'rohd-vscode-v$version' "$WORKFLOW" > /dev/null
+grep -F 'rohd-tools-v$version' "$WORKFLOW" > /dev/null
 grep -F "sha256sum" "$WORKFLOW" > /dev/null
 grep -F "actions/upload-artifact@v4" "$WORKFLOW" > /dev/null
 grep -F "retention-days: 90" "$WORKFLOW" > /dev/null
