@@ -9,7 +9,7 @@ permissions: {}
 jobs:
   attach-vsix:
     name: Build, verify, and attach Marketplace VSIX
-    if: startsWith(github.event.release.tag_name, 'rohd-vscode-v')
+    if: startsWith(github.event.release.tag_name, 'rohd-tools-v')
     permissions:
       contents: write
     timeout-minutes: 15
@@ -39,7 +39,7 @@ jobs:
           make verify-extension-version
           version="$(awk '$1 == "version:" { print $2; exit }' pubspec.yaml)"
           publisher="$(node -p "require('./package.json').publisher")"
-          if [[ "$RELEASE_TAG" != "rohd-vscode-v$version" ]]; then
+          if [[ "$RELEASE_TAG" != "rohd-tools-v$version" ]]; then
             echo "Release tag $RELEASE_TAG does not match extension version $version." >&2
             exit 1
           fi
@@ -73,7 +73,7 @@ jobs:
           {
             echo '## Verified Marketplace VSIX'
             echo
-            echo "This release contains the verified \`intel-corporation.rohd\` VSIX and its SHA-256 checksum."
+            echo "This release contains the verified \`intel-corporation.rohd-tools\` VSIX and its SHA-256 checksum."
             echo 'An authorized administrator of the Intel Corporation Marketplace publisher must upload this exact attached VSIX after reviewing it in VS Code.'
             echo 'Do not rebuild or substitute a local archive before Marketplace publication.'
             echo
