@@ -55,6 +55,8 @@ generated source.
 - **DTD bridge** — registers `rohd.goToSource` / `rohd.resolveFrames`
   services on the Dart Tooling Daemon so the DevTools extension can navigate
   the editor remotely.
+- **ROHD linting** — the ROHD Dart analyzer plugin reports provable hardware
+  and signal issues in the VS Code Problems view.
 
 On activation the extension prints:
 
@@ -108,6 +110,17 @@ enable it manually in Settings or add this to `settings.json`:
 
 After changing extension settings or installing a new VSIX, reload the VS Code
 window with **Developer: Reload Window**.
+
+### ROHD Dart analyzer plugin
+
+The [ROHD analyzer plugin](../packages/rohd_analyzer_plugin/README.md) provides
+resolved source-level diagnostics in both VS Code and `dart analyze`. It checks
+port ownership, mutation of `Const` signals, and direct read-before-write
+patterns in `Combinational.ssa`, and offers Quick Fixes where supported.
+
+Enable the plugin in the application's top-level `analysis_options.yaml` and
+restart the Dart Analysis Server after changing the plugin configuration. See
+the plugin README for configuration and testing instructions.
 
 ### Static snippets
 
