@@ -25,5 +25,10 @@ bash tool/release/run_pana.sh rohd_source_navigator
 bash tool/release/package_vscode.sh /absolute/path/to/check.vsix
 ```
 
+Note: Because the root `pubspec_overrides.yaml` includes the Flutter
+`rohd_devtools_extension` app in the Pub workspace, manual `pub` commands
+(`pub get`, `pub publish --dry-run`, `pub publish`) inside `resolution: workspace`
+packages require `flutter pub` rather than `dart pub`.
+
 For local hosted-package experiments, see
 [local Pub testing](../../doc/local_pub_testing.md).

@@ -8,7 +8,7 @@ Tooling Daemon (DTD) and VM Service.
 
 ## Included viewers
 
-`intel-corporation.rohd` is also an extension pack. Installing it through
+`intel-corporation.rohd-tools` is also an extension pack. Installing it through
 Marketplace or from its VSIX causes VS Code to install these companion
 extensions:
 
@@ -296,18 +296,18 @@ npm run compile        # produces out/extension.js
 ```bash
 cd rohd_extension
 npm ci
-npm run package -- --out intel-corporation.rohd-0.2.1.vsix
-npm run verify:marketplace -- intel-corporation.rohd-0.2.1.vsix
+npm run package -- --out intel-corporation.rohd-tools-0.2.2.vsix
+npm run verify:marketplace -- intel-corporation.rohd-tools-0.2.2.vsix
 ```
 
-This produces a locally verified `intel-corporation.rohd-0.2.1.vsix`. The
+This produces a locally verified `intel-corporation.rohd-tools-0.2.2.vsix`. The
 release workflow builds the distributable VSIX from the release tag; do not
 substitute a local archive for that release artifact.
 
 ### Install
 
 ```bash
-code --install-extension intel-corporation.rohd-0.2.1.vsix --force
+code --install-extension intel-corporation.rohd-tools-0.2.2.vsix --force
 ```
 
 Then reload the VS Code window (**Developer: Reload Window**).
@@ -317,9 +317,9 @@ Then reload the VS Code window (**Developer: Reload Window**).
 ```bash
 cd rohd_extension \
   && npm ci \
-  && npm run package -- --out intel-corporation.rohd-0.2.1.vsix \
-  && npm run verify:marketplace -- intel-corporation.rohd-0.2.1.vsix \
-  && code --install-extension intel-corporation.rohd-0.2.1.vsix --force \
+  && npm run package -- --out intel-corporation.rohd-tools-0.2.2.vsix \
+  && npm run verify:marketplace -- intel-corporation.rohd-tools-0.2.2.vsix \
+  && code --install-extension intel-corporation.rohd-tools-0.2.2.vsix --force \
   && echo "Done — reload the VS Code window to activate."
 ```
 
@@ -335,7 +335,7 @@ Place the extension source in your repo and build it on container creation:
 ```jsonc
 // .devcontainer/devcontainer.json
 {
-  "postCreateCommand": "cd rohd_extension && npm ci && npm run package -- --out intel-corporation.rohd-0.2.1.vsix && npm run verify:marketplace -- intel-corporation.rohd-0.2.1.vsix && code --install-extension intel-corporation.rohd-0.2.1.vsix --force"
+  "postCreateCommand": "cd rohd_extension && npm ci && npm run package -- --out intel-corporation.rohd-tools-0.2.2.vsix && npm run verify:marketplace -- intel-corporation.rohd-tools-0.2.2.vsix && code --install-extension intel-corporation.rohd-tools-0.2.2.vsix --force"
 }
 ```
 
@@ -345,14 +345,14 @@ Build the `.vsix` on your host or in CI, then install at container start:
 
 ```jsonc
 {
-  "postStartCommand": "code --install-extension rohd_extension/intel-corporation.rohd-0.2.1.vsix --force"
+  "postStartCommand": "code --install-extension rohd_extension/intel-corporation.rohd-tools-0.2.2.vsix --force"
 }
 ```
 
 ### Option 3: Install via CLI while connected
 
 ```bash
-code --install-extension intel-corporation.rohd-0.2.1.vsix --force
+code --install-extension intel-corporation.rohd-tools-0.2.2.vsix --force
 ```
 
 The `code` CLI inside a remote session targets the VS Code Server
@@ -370,12 +370,12 @@ automatically.
 If the `code` CLI is not available (e.g. in a Dockerfile `RUN` step):
 
 ```bash
-mkdir -p ~/.vscode-server/extensions/intel-corporation.rohd-0.2.1
+mkdir -p ~/.vscode-server/extensions/intel-corporation.rohd-tools-0.2.2
 cp -r rohd_extension/{package.json,out,snippets,resources} \
-  ~/.vscode-server/extensions/intel-corporation.rohd-0.2.1/
-mkdir -p ~/.vscode-server/extensions/intel-corporation.rohd-0.2.1/node_modules
+  ~/.vscode-server/extensions/intel-corporation.rohd-tools-0.2.2/
+mkdir -p ~/.vscode-server/extensions/intel-corporation.rohd-tools-0.2.2/node_modules
 cp -r rohd_extension/node_modules/ws \
-  ~/.vscode-server/extensions/intel-corporation.rohd-0.2.1/node_modules/
+  ~/.vscode-server/extensions/intel-corporation.rohd-tools-0.2.2/node_modules/
 ```
 
 The directory name must follow the pattern `<publisher>.<name>-<version>`.
@@ -385,13 +385,13 @@ complete runtime.
 
 ## Marketplace Release
 
-The Marketplace identity is `intel-corporation.rohd`. It is an extension pack
+The Marketplace identity is `intel-corporation.rohd-tools`. It is an extension pack
 for `intel-corporation.rohd-schematic-viewer` and
 `intel-corporation.rohd-wave-viewer`; installing ROHD from Marketplace installs
 the published viewers as well. ROHD itself remains usable without an open
 viewer, so they are an extension pack rather than hard extension dependencies.
 
-A release tag matching `rohd-vscode-v<version>` triggers the **Extension
+A release tag matching `rohd-tools-v<version>` triggers the **Extension
 release artifact** workflow. It first verifies that both viewer IDs have public
 Marketplace listings, then builds, verifies, and checksums the
 Marketplace-qualified VSIX. The workflow uploads the VSIX and checksum as a
@@ -423,18 +423,18 @@ An authorized administrator of the `intel-corporation` Marketplace publisher
 must install and smoke-test that exact attached VSIX, verify its checksum, and
 upload it through Marketplace publisher management. The older `rohd.rohd`
 listing is a separate extension identity; deprecate it with a migration notice
-only after `intel-corporation.rohd` is publicly available.
+only after `intel-corporation.rohd-tools` is publicly available.
 
 ### Migration from `rohd.rohd`
 
 VS Code identifies Marketplace extensions by `publisher.name`, so
-`intel-corporation.rohd` is a new extension identity rather than an update to
+`intel-corporation.rohd-tools` is a new extension identity rather than an update to
 the legacy `rohd.rohd` listing. Their version histories are independent:
-release the current Pub-authoritative `0.2.1` for
-`intel-corporation.rohd`; do not lower it to match the legacy extension's
+release the current Pub-authoritative `0.2.2` for
+`intel-corporation.rohd-tools`; do not lower it to match the legacy extension's
 `0.1.0` version.
 
-After `intel-corporation.rohd` is available from Marketplace, users should
+After `intel-corporation.rohd-tools` is available from Marketplace, users should
 install it, allow Marketplace to install the Schematic and Wave Viewer pack,
 then disable or uninstall `rohd.rohd`. Leaving both enabled can register the
 same ROHD commands and debug/DTD hooks twice.
