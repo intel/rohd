@@ -2,6 +2,7 @@
 
 - Add a public `rohd_test.dart` comparison API and select packed SystemVerilog automatically when Icarus lacks enum support.
 - Add cross-platform Dart entry points for root checks and tests, and remove Unix-only tool discovery from waveform tests.
+- Accept Windows-style line endings when parsing VCD files and avoid open waveform files in registry tests.
 
 ## 0.7.7
 

@@ -117,17 +117,12 @@ void main() {
     final mod = _SimpleWaveModule(a);
     await mod.build();
 
-    Directory(_tempDumpDir).createSync(recursive: true);
-    final dumpPath = _temporaryVcdPath('serviceRegistration');
-
-    WaveformService.fromOutputPath(mod, outputPath: dumpPath);
+    WaveformService(mod);
 
     final service = ModuleServices.instance.lookup<WaveformService>();
     expect(service, isNotNull);
     final waveformJson = jsonEncode(service!.toJson());
     expect(waveformJson, contains('"format":"vcd"'));
-
-    File(dumpPath).deleteSync();
   });
 
   test('does not enable DevTools streaming by default', () async {

@@ -1,4 +1,4 @@
-// Copyright (C) 2023-2025 Intel Corporation
+// Copyright (C) 2023-2026 Intel Corporation
 // SPDX-License-Identifier: BSD-3-Clause
 //
 // vcd_parser_test.dart
@@ -17,37 +17,27 @@ import 'package:rohd/src/utilities/vcd_parser.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('VCD parser can parse Icarus Verilog generated VCD file', () {
-    final vcdContents =
-        File('test/example_icarus_waves.vcd').readAsStringSync();
-    for (var countI = 1; countI < 10; countI++) {
-      expect(
-        VcdParser.confirmValue(
-          vcdContents,
-          'sampled',
-          (10 * countI + 5) * 1000,
-          LogicValue.ofInt(countI.isEven ? countI - 2 : countI - 1, 8),
-        ),
-        isTrue,
-      );
+  for (final simulator in ['icarus', 'verilator']) {
+    for (final lineEnding in ['\n', '\r\n']) {
+      test(
+          'parses $simulator VCD with '
+          '${lineEnding == '\n' ? 'LF' : 'CRLF'} line endings', () {
+        final vcdContents = File('test/example_${simulator}_waves.vcd')
+            .readAsStringSync()
+            .replaceAll('\r\n', '\n')
+            .replaceAll('\n', lineEnding);
+        for (var countI = 1; countI < 10; countI++) {
+          expect(
+            VcdParser.confirmValue(
+              vcdContents,
+              'sampled',
+              (10 * countI + 5) * 1000,
+              LogicValue.ofInt(countI.isEven ? countI - 2 : countI - 1, 8),
+            ),
+            isTrue,
+          );
+        }
+      });
     }
-  });
-
-  test('VCD parser can parse Verilator generated VCD file', () {
-    // NOTE: this one is extra interesting since initial values matter and it
-    // doesn't have a dumpvars section
-    final vcdContents =
-        File('test/example_verilator_waves.vcd').readAsStringSync();
-    for (var countI = 1; countI < 10; countI++) {
-      expect(
-        VcdParser.confirmValue(
-          vcdContents,
-          'sampled',
-          (10 * countI + 5) * 1000,
-          LogicValue.ofInt(countI.isEven ? countI - 2 : countI - 1, 8),
-        ),
-        isTrue,
-      );
-    }
-  });
+  }
 }

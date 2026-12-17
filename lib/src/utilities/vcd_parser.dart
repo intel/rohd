@@ -1,4 +1,4 @@
-// Copyright (C) 2023-2025 Intel Corporation
+// Copyright (C) 2023-2026 Intel Corporation
 // SPDX-License-Identifier: BSD-3-Clause
 //
 // vcd_parser.dart
@@ -6,6 +6,8 @@
 //
 // 2023 January 5
 // Author: Max Korbel <max.korbel@intel.com>
+
+import 'dart:convert';
 
 import 'package:rohd/rohd.dart';
 
@@ -21,7 +23,7 @@ abstract class VcdParser {
   /// cases where only one signal is named [signalName] across all scopes.
   static bool confirmValue(
       String vcdContents, String signalName, int timestamp, LogicValue value) {
-    final lines = vcdContents.split('\n');
+    final lines = const LineSplitter().convert(vcdContents);
 
     String? sigName;
     int? width;
