@@ -14,7 +14,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:rohd/rohd.dart';
-import 'package:rohd/src/utilities/simcompare.dart';
+import 'package:rohd/rohd_test.dart';
 import 'package:rohd/src/utilities/systemc_toolchain.dart';
 import 'package:test/test.dart';
 
@@ -44,6 +44,45 @@ class _Unsigned64BoundaryModule extends Module {
   }
 }
 
+enum _IcarusState { zero, one }
+
+class _IcarusEnumModule extends Module {
+  _IcarusEnumModule() {
+    final input = addInput('value', Logic());
+    final state = LogicEnum<_IcarusState>(_IcarusState.values)..gets(input);
+    addOutput('out') <= state;
+  }
+}
+
+File _fakeIcarus(Directory directory, String mode) {
+  final executable = File('${directory.path}/iverilog_$mode')
+    ..writeAsStringSync('''
+#!/bin/sh
+if [ "\$1" = "-V" ]; then exit 0; fi
+case "\$4" in
+  */enum_probe.sv)
+    echo enum >> "${directory.path}/$mode.log"
+    case "$mode" in
+      cast|packed_failure) echo 'sorry: This cast operation is not yet supported' >&2; exit 1 ;;
+      assignment) echo 'This assignment requires an explicit cast' >&2; echo '1 error(s) during elaboration.' >&2; exit 1 ;;
+      mixed) echo 'sorry: This cast operation is not yet supported' >&2; echo 'unexpected enum probe failure' >&2; exit 1 ;;
+      unexpected|explicit) echo 'unexpected enum probe failure' >&2; exit 1 ;;
+    esac
+    exit 0 ;;
+  */packed_probe.sv)
+    echo packed >> "${directory.path}/$mode.log"
+    if [ "$mode" = packed_failure ]; then
+      echo 'unexpected packed probe failure' >&2
+      exit 1
+    fi
+    exit 0 ;;
+esac
+cp "\$4" "${directory.path}/$mode.sv"
+''');
+  expect(Process.runSync('chmod', ['+x', executable.path]).exitCode, 0);
+  return executable;
+}
+
 Future<_ToolPolicyModule> _buildModule() async {
   final module = _ToolPolicyModule();
   await module.build();
@@ -61,7 +100,9 @@ void main() {
     addTearDown(() => directory.deleteSync(recursive: true));
     final capture = File('${directory.path}/bench.sv');
     final compiler = File('${directory.path}/iverilog')
-      ..writeAsStringSync('#!/bin/sh\ncp "\$4" "${capture.path}"\n');
+      ..writeAsStringSync('#!/bin/sh\n'
+          'if [ "\$1" = "-V" ]; then exit 0; fi\n'
+          'cp "\$4" "${capture.path}"\n');
     expect(Process.runSync('chmod', ['+x', compiler.path]).exitCode, 0);
     final module = _StructuredInoutModule();
     await module.build();
@@ -234,7 +275,9 @@ void main() {
     final directory = Directory.systemTemp.createTempSync('rohd_iverilog_');
     addTearDown(() => directory.deleteSync(recursive: true));
     final executable = File('${directory.path}/iverilog')
-      ..writeAsStringSync('#!/bin/sh\nexit 7\n');
+      ..writeAsStringSync('#!/bin/sh\n'
+          'if [ "\$1" = "-V" ]; then exit 0; fi\n'
+          'exit 7\n');
     expect(Process.runSync('chmod', ['+x', executable.path]).exitCode, 0);
     final module = await _buildModule();
     expect(
@@ -245,6 +288,7 @@ void main() {
         skipTool: false,
         iverilogExecutable: executable.path,
         buildOnly: true,
+        synthesizerConfiguration: const SystemVerilogSynthesizerConfiguration(),
       ),
       isFalse,
     );
@@ -262,6 +306,125 @@ void main() {
       ),
       isFalse,
     );
+  }, testOn: 'linux || mac-os');
+
+  test('Icarus enum capability selects and caches the synthesis format',
+      () async {
+    final directory = Directory.systemTemp.createTempSync('rohd_icarus_enum_');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    for (final mode in ['supported', 'cast', 'assignment']) {
+      final executable = _fakeIcarus(directory, mode);
+      final module = _IcarusEnumModule();
+      await module.build();
+      SimCompare.checkIverilogVector(module, const [],
+          buildOnly: true,
+          requireTool: true,
+          skipTool: false,
+          iverilogExecutable: executable.path);
+      expect(
+          SimCompare.iverilogVector(module, const [],
+              buildOnly: true,
+              requireTool: true,
+              skipTool: false,
+              iverilogExecutable: executable.path),
+          isTrue);
+      final source = File('${directory.path}/$mode.sv').readAsStringSync();
+      expect(source.contains('typedef enum'), mode == 'supported');
+      expect(File('${directory.path}/$mode.log').readAsLinesSync(), [
+        'enum',
+        if (mode != 'supported') 'packed',
+      ]);
+    }
+  }, testOn: 'linux || mac-os');
+
+  test('explicit Icarus synthesis configuration bypasses the enum probe',
+      () async {
+    final directory = Directory.systemTemp.createTempSync('rohd_icarus_enum_');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final executable = _fakeIcarus(directory, 'explicit');
+    final module = _IcarusEnumModule();
+    await module.build();
+    expect(
+        SimCompare.iverilogVector(module, const [],
+            buildOnly: true,
+            requireTool: true,
+            skipTool: false,
+            iverilogExecutable: executable.path,
+            synthesizerConfiguration:
+                const SystemVerilogSynthesizerConfiguration()),
+        isTrue);
+    expect(File('${directory.path}/explicit.log').existsSync(), isFalse);
+    expect(File('${directory.path}/explicit.sv').readAsStringSync(),
+        contains('typedef enum'));
+  }, testOn: 'linux || mac-os');
+
+  test('Icarus capability probe failures are explicit', () async {
+    final directory = Directory.systemTemp.createTempSync('rohd_icarus_enum_');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final module = await _buildModule();
+    for (final mode in ['unexpected', 'mixed', 'packed_failure']) {
+      final executable = _fakeIcarus(directory, mode);
+      expect(
+          () => SimCompare.iverilogVector(module, const [],
+              buildOnly: true,
+              requireTool: true,
+              skipTool: false,
+              iverilogExecutable: executable.path),
+          throwsA(isA<StateError>().having(
+              (error) => error.message, 'message', contains('unexpected'))));
+    }
+  }, testOn: 'linux || mac-os');
+
+  test('direct Icarus availability checks honor policy and build-only mode',
+      () {
+    final directory = Directory.systemTemp.createTempSync('rohd_icarus_check_');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final executable = _fakeIcarus(directory, 'supported');
+    final reasons = <String>[];
+    expect(
+        SimCompare.canRunIcarus(
+            requireTool: false,
+            skipTool: false,
+            iverilogExecutable: executable.path,
+            vvpExecutable: '/rohd/nonexistent/vvp',
+            onSkip: reasons.add),
+        isFalse);
+    expect(reasons.single, contains('/rohd/nonexistent/vvp'));
+    expect(
+        SimCompare.canRunIcarus(
+            buildOnly: true,
+            requireTool: true,
+            skipTool: false,
+            iverilogExecutable: executable.path),
+        isTrue);
+    expect(
+        () => SimCompare.canRunIcarus(
+            requireTool: true,
+            skipTool: true,
+            iverilogExecutable: executable.path),
+        throwsA(isA<TestFailure>()));
+    final broken = File('${directory.path}/broken')
+      ..writeAsStringSync('#!/bin/sh\necho broken >&2\nexit 1\n');
+    expect(Process.runSync('chmod', ['+x', broken.path]).exitCode, 0);
+    expect(
+        () => SimCompare.canRunIcarus(
+            buildOnly: true,
+            requireTool: false,
+            skipTool: false,
+            iverilogExecutable: broken.path,
+            onSkip: (_) => fail('A broken executable must not be skipped.')),
+        throwsA(isA<TestFailure>()
+            .having((error) => error.message, 'message', contains('broken'))));
+    final unlaunchable = File('${directory.path}/unlaunchable')
+      ..writeAsStringSync('#!/bin/sh\nexit 0\n');
+    expect(
+        () => SimCompare.canRunIcarus(
+            buildOnly: true,
+            requireTool: false,
+            skipTool: false,
+            iverilogExecutable: unlaunchable.path,
+            onSkip: (_) => fail('An unlaunchable executable must not skip.')),
+        throwsA(isA<ProcessException>()));
   }, testOn: 'linux || mac-os');
 
   test('known Icarus constant-select diagnostics do not interrupt output',
@@ -476,7 +639,7 @@ echo 'sorry: constant selects in always_* processes are not fully supported' >&2
     } finally {
       installation.deleteSync(recursive: true);
     }
-  });
+  }, testOn: 'linux || mac-os');
 
   test('SystemC execution failure after PASS fails the affected check',
       () async {
@@ -519,7 +682,7 @@ echo 'sorry: constant selects in always_* processes are not fully supported' >&2
     } finally {
       exe.cleanup();
     }
-  }, skip: systemCIntegrationSkip);
+  }, testOn: 'linux || mac-os', skip: systemCIntegrationSkip);
 
   test('SystemC vectors preserve unsigned 64-bit values', () async {
     final module = _Unsigned64BoundaryModule();

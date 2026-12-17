@@ -139,6 +139,13 @@ external-simulator coverage. Set
 `ROHD_REQUIRE_IVERILOG=1` to make missing or explicitly disabled Icarus tools
 a failure.
 
+Import `package:rohd/rohd_test.dart` for `SimCompare` and `Vector`. Icarus
+vector comparisons probe enum support and use packed SystemVerilog when the
+compiler cannot handle enum casts or assignments. An explicit
+`synthesizerConfiguration` overrides this selection. Tests that invoke Icarus
+directly can use `SimCompare.canRunIcarus`, including `buildOnly: true` when
+`vvp` is not needed.
+
 The repository is a Pub workspace that includes a Flutter app in
 `rohd_devtools_extension/` and Flutter packages. Run `flutter pub get` from
 the repository root to resolve all in-repository packages together.
@@ -165,6 +172,29 @@ dart analyze tool
 Analyze other Dart directories as needed. Restore the workspace configuration
 with `mv pubspec_overrides.yaml.bak pubspec_overrides.yaml`, then run
 `flutter pub get` from the root to use the full workspace again.
+
+On Windows, move the override aside with PowerShell instead:
+
+```powershell
+Move-Item pubspec_overrides.yaml pubspec_overrides.yaml.bak
+dart pub get
+```
+
+Restore it with `Move-Item pubspec_overrides.yaml.bak pubspec_overrides.yaml`.
+The Dart-only setup does not require Flutter.
+
+The root test runner works on Windows, macOS, and Linux:
+
+```shell
+dart tool/run_tests.dart vm
+```
+
+Use `node` for Node tests, or omit the argument to run both VM and Node tests.
+The portable local check runner is `dart tool/run_checks.dart`; use
+`--skip-tests` to omit tests. It resolves either the full Flutter workspace or
+the Dart-only root package according to whether the root override is present.
+The default test run also needs Node.js. The runners do not install optional
+simulators; missing tools reduce backend coverage.
 
 For AI-assisted hardware modeling, the repository includes a
 [ROHD hardware skill](.github/skills/rohd-hardware/SKILL.md). The user guide

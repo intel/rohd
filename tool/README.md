@@ -14,5 +14,6 @@ from the repository root unless a tool's documentation says otherwise.
 | [gh_codespaces/](./gh_codespaces) | Configures GitHub Codespaces and development containers. |
 | [test/](./test) | Contains hermetic regression tests for shell, workflow, and release helpers. |
 
-The root-level `run_checks.sh` remains a top-level entry point because it
-supports the general developer workflow.
+Run `dart tool/run_checks.dart` for cross-platform root checks, or
+`dart tool/run_tests.dart vm` for the root VM tests. The shell entry points
+remain available for existing Unix workflows.

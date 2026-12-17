@@ -15,6 +15,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/executable.dart';
 import 'package:rohd/src/utilities/vcd_parser.dart';
 import 'package:test/test.dart';
 
@@ -179,7 +180,7 @@ void main() {
       everyElement(equals([(10, '00000000')])),
     );
 
-    if (Process.runSync('which', ['fst2vcd']).exitCode == 0) {
+    if (executableExists('fst2vcd')) {
       final conversion = Process.runSync('fst2vcd', [fstPath]);
       expect(
         conversion.exitCode,
@@ -447,7 +448,7 @@ void main() {
         reason: 'the inverted output must match the later input transition');
 
     File(fstPath).deleteSync();
-  }, skip: Process.runSync('which', ['fst2vcd']).exitCode != 0);
+  }, skip: !executableExists('fst2vcd'));
 
   test('streams VCD signal values to WaveformDataService', () async {
     final a = Logic(name: 'a');
