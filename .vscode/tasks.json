@@ -73,11 +73,13 @@
             "detail": "Select hosted or Git for every ROHD and viewer dependency. Git inputs use github.com/owner/repository:branch; HTTPS is optional."
         },
         {
-            "label": "Run: Web Debug (choose dependency bundles)",
-            "type": "shell",
-            "command": "bash rohd_devtools_extension/scripts/devtools_run.sh web-debug",
+            "label": "Run: Web Debug",
+            "type": "process",
+            "command": "dart",
+            "args": ["rohd_devtools_extension/tool/devtools_web.dart", "web-debug"],
             "options": {
-                "cwd": "${workspaceFolder}"
+                "cwd": "${workspaceFolder}",
+                "env": {"ROHD_FLUTTER_BIN": "${input:devtoolsFlutterBin}"}
             },
             "isBackground": true,
             "problemMatcher": {
@@ -97,11 +99,13 @@
             }
         },
         {
-            "label": "Run: Web Release (choose dependency bundles)",
-            "type": "shell",
-            "command": "bash rohd_devtools_extension/scripts/devtools_run.sh web-release",
+            "label": "Run: Web Release",
+            "type": "process",
+            "command": "dart",
+            "args": ["rohd_devtools_extension/tool/devtools_web.dart", "js"],
             "options": {
-                "cwd": "${workspaceFolder}"
+                "cwd": "${workspaceFolder}",
+                "env": {"ROHD_FLUTTER_BIN": "${input:devtoolsFlutterBin}"}
             },
             "isBackground": true,
             "problemMatcher": {
@@ -110,8 +114,8 @@
                 },
                 "background": {
                     "activeOnStart": true,
-                    "beginsPattern": "^Launching",
-                    "endsPattern": "is being served at"
+                    "beginsPattern": "^.*build web",
+                    "endsPattern": "^ROHD Live Debugger: http://"
                 }
             },
             "presentation": {
@@ -198,19 +202,23 @@
         },
         {
             "label": "Build: ROHD Live Debugger DevTools Package",
-            "type": "shell",
-            "command": "make -C rohd_devtools_extension devtools-package",
+            "type": "process",
+            "command": "dart",
+            "args": ["rohd_devtools_extension/tool/devtools_web.dart", "devtools-package"],
             "options": {
-                "cwd": "${workspaceFolder}"
+                "cwd": "${workspaceFolder}",
+                "env": {"ROHD_FLUTTER_BIN": "${input:devtoolsFlutterBin}"}
             },
             "problemMatcher": []
         },
         {
             "label": "Check: ROHD Live Debugger DevTools Package",
-            "type": "shell",
-            "command": "make -C rohd_devtools_extension devtools-package-check",
+            "type": "process",
+            "command": "dart",
+            "args": ["rohd_devtools_extension/tool/devtools_web.dart", "devtools-package-check"],
             "options": {
-                "cwd": "${workspaceFolder}"
+                "cwd": "${workspaceFolder}",
+                "env": {"ROHD_FLUTTER_BIN": "${input:devtoolsFlutterBin}"}
             },
             "problemMatcher": []
         },
@@ -243,6 +251,12 @@
         }
     ],
     "inputs": [
+        {
+            "id": "devtoolsFlutterBin",
+            "type": "promptString",
+            "description": "Flutter >=3.44 executable (flutter on PATH, or an absolute flutter/flutter.bat path)",
+            "default": "flutter"
+        },
         {
             "id": "rohdSource",
             "type": "pickString",

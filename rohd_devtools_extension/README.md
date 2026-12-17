@@ -138,13 +138,22 @@ bundles the extension; projects upgrading from the old **ROHD** tab need to
 add this package explicitly. The standalone web debugger does not require it.
 To test a checkout instead, use a `path:` dependency pointing to its
 `packages/rohd_live_debugger` directory. Build its local web payload with
-`make -C rohd_devtools_extension devtools-package` from the
-repository root; `make -C rohd_devtools_extension devtools-package-check`
-checks discovery and assets without publishing.
+the following commands from the repository root (Flutter >=3.44 required):
+
+```sh
+dart rohd_devtools_extension/tool/devtools_web.dart devtools-package
+dart rohd_devtools_extension/tool/devtools_web.dart devtools-package-check
+```
+
+The second command checks real DevTools discovery, version metadata, and assets
+without publishing. The package is installed under
+`packages/rohd_live_debugger/extension/devtools/`; its existing config is retained.
+The new bundle is validated before replacing the installed build.
 
 JavaScript is the default for this embedded extension. To test an explicit
 WASM build with a JavaScript fallback, run
-`make -C rohd_devtools_extension devtools-package DEVTOOLS_EXTENSION_WASM=1`.
+`dart rohd_devtools_extension/tool/devtools_web.dart devtools-package --wasm`
+(or set `DEVTOOLS_EXTENSION_WASM=1`).
 With `flutter_rust_bridge` 2.13.0 the JavaScript build's WASM dry run can
 flag an interop check in the dependency. The explicit WASM build and the
 Wellen browser tests check compilation and bridge behavior separately.
@@ -222,7 +231,7 @@ connect directly to a Dart VM service URI, discover running VMs through a DTD
 URI from the app's connection form, and select the specific debug VM to which to
 attach.
 
-### Windows Web Builds (JavaScript and Wasm)
+### Cross-Platform Web Builds (JavaScript and Wasm)
 
 Run the following from the repository root in PowerShell. Use Flutter 3.44 or
 newer for the debugger; the root Dart package can keep using its existing SDK.
@@ -263,6 +272,11 @@ the repository root. The generated project in `build/devtools_web/app/` has
 its own package configuration and lockfile, leaving the root Dart-only
 workspace and published manifests unchanged. Re-run a build command after
 editing source or assets; these are release builds, not hot-reload sessions.
+Dependency resolution also refreshes the source application's ignored editor
+package configuration. Run `prepare` after dependency changes to update imports
+in VS Code without expanding the root workspace.
+For debug/profile sessions, use `web-debug` or `web-profile`; Flutter's web
+server uses `ROHD_WEB_PORT` or port 9099 and does not terminate other servers.
 
 ROHD, hierarchy, waveform, shared widgets, and source navigator use live local
 source directories by default. Windows directory junctions keep these sources
@@ -282,23 +296,44 @@ The build runner's focused Windows-compatible tests run with the root SDK:
 dart test test/devtools_web_tool_test.dart
 ```
 
-### Existing Flutter Workflows
+### Shared Build Driver
+
+The Dart runner owns web build flags, local-package preparation, runtime staging,
+artifact checks (including the ELK checksum), static hosting, embedded packaging,
+and the local release server. The web/package Make targets and CI shell scripts
+are compatibility wrappers, not separate implementations. Make still writes web
+builds to `rohd_devtools_extension/build/web/` and accepts
+`FLUTTER_WEB_BUILD_ARGS`. Native Linux/macOS, test, coverage, and viewer-artifact
+recipes remain in Make for a later migration; they are not duplicated in Dart.
+
+The VS Code **Run: Web Debug**, **Run: Web Release**, **Build: ROHD Live Debugger
+DevTools Package**, and **Check: ROHD Live Debugger DevTools Package** tasks invoke
+Dart directly, without Bash or Make. Each prompts for a Flutter >=3.44 executable;
+enter `flutter` for the SDK on PATH or an absolute executable path such as
+`C:\tools\flutter-3.50.3\bin\flutter.bat`.
+
+Use `clean-web` to remove generated web build outputs. It retains the generated
+project and dependency cache, and does not remove the installed package payload.
+To check a different local package or an extension directory, pass
+`--target=directory` to `devtools-package-check`. GitHub tree URLs are also
+accepted; downloading and extracting them uses Dart, not curl/unzip.
+
+### Static Hosting And Native Workflows
 
 Run the release web standalone form:
 
 ```sh
-cd rohd_devtools_extension
-flutter run --release -d web-server --web-port=9099 --web-hostname=0.0.0.0 lib/main_standalone.dart
+dart rohd_devtools_extension/tool/devtools_web.dart js
 ```
 
 Build a static bundle for a repository-scoped web path:
 
 ```sh
-cd rohd_devtools_extension
-tool/gh_actions/build_app.sh /rohd/rohd-live-debugger/
+dart rohd_devtools_extension/tool/devtools_web.dart deploy-web --base-href=/rohd/rohd-live-debugger/
 ```
 
-The bundle is written to `build/web/`. The optional argument must start and end
+The bundle is written to `rohd_devtools_extension/build/web/`. The optional
+`--base-href` argument must start and end
 with `/`; it becomes the Flutter base href used when the app is hosted below a
 site root. When the argument is omitted in GitHub Actions, the repository name
 determines the base href. Local builds default to `/rohd_devtools_extension/`.
@@ -321,7 +356,7 @@ cd rohd_devtools_extension
 flutter run --release -d linux --enable-software-rendering lib/main_standalone.dart
 ```
 
-The repository's `.vscode/tasks.json` contains development utilities for these
+The repository's [VS Code tasks](../.vscode/tasks.json) contain development utilities for these
 flows, including debug-mode variants. Those VS Code tasks are for extension
 development only and may change or be removed; the commands above are the
 release-mode forms to use directly.

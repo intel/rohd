@@ -37,17 +37,18 @@ case "$run_mode" in
     ;;
 esac
 
+case "$run_mode" in
+  web-debug|web-release)
+    cd "$workspace_root"
+    mode="$run_mode"
+    [[ "$mode" != web-release ]] || mode=js
+    exec dart rohd_devtools_extension/tool/devtools_web.dart "$mode"
+    ;;
+esac
+
 (cd "$workspace_root" && flutter pub get)
 
 case "$run_mode" in
-  web-debug)
-    make web-run
-    ;;
-  web-release)
-    make web/dart_wellen
-    bash scripts/free_ports.sh
-    flutter run --release -d web-server --web-port=9099 --web-hostname=127.0.0.1 lib/main_standalone.dart
-    ;;
   linux-debug)
     make assets/.staged
     flutter run -d linux lib/main_standalone.dart
