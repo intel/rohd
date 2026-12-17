@@ -222,6 +222,68 @@ connect directly to a Dart VM service URI, discover running VMs through a DTD
 URI from the app's connection form, and select the specific debug VM to which to
 attach.
 
+### Windows Web Builds (JavaScript and Wasm)
+
+Run the following from the repository root in PowerShell. Use Flutter 3.44 or
+newer for the debugger; the root Dart package can keep using its existing SDK.
+Point `ROHD_FLUTTER_BIN` at your compatible Flutter installation if it is not
+the default on `PATH`. For example, with the separate SDK installed on this PC:
+
+```powershell
+$env:ROHD_FLUTTER_BIN = 'C:\tools\flutter-3.50.3\bin\flutter.bat'
+dart rohd_devtools_extension/tool/devtools_web.dart js
+```
+
+This builds the JavaScript release and serves it at <http://127.0.0.1:9099>.
+In a second terminal, select the same SDK and run the Wasm release:
+
+```powershell
+$env:ROHD_FLUTTER_BIN = 'C:\tools\flutter-3.50.3\bin\flutter.bat'
+dart rohd_devtools_extension/tool/devtools_web.dart wasm
+```
+
+The Wasm app is served at <http://127.0.0.1:9100> and includes Flutter's
+JavaScript fallback. Use a current Chrome or Edge to exercise Wasm. Both
+servers bind only to loopback and set cross-origin isolation headers. If the
+default port is occupied, the command prints an available port instead.
+Set `ROHD_WEB_PORT` to choose another port; stop a server with Ctrl+C.
+
+For builds without a server, or to serve an existing build without recompiling:
+
+```powershell
+dart rohd_devtools_extension/tool/devtools_web.dart build-js
+dart rohd_devtools_extension/tool/devtools_web.dart build-wasm
+dart rohd_devtools_extension/tool/devtools_web.dart serve-js
+dart rohd_devtools_extension/tool/devtools_web.dart serve-wasm
+```
+
+`prepare` resolves dependencies and stages assets without compiling. Outputs
+are isolated under `build/devtools_web/js/` and `build/devtools_web/wasm/` at
+the repository root. The generated project in `build/devtools_web/app/` has
+its own package configuration and lockfile, leaving the root Dart-only
+workspace and published manifests unchanged. Re-run a build command after
+editing source or assets; these are release builds, not hot-reload sessions.
+
+ROHD, hierarchy, waveform, shared widgets, and source navigator use live local
+source directories by default. Windows directory junctions keep these sources
+live without Administrator access or Developer Mode. Other dependencies use
+the app's selected versions, including any app-level dependency overrides.
+Prepared viewer packages must contain their matching Wellen bindings and web
+runtime plus ELK assets. This workflow does not build Rust dependencies,
+invoke native Windows builds, or require Bash, Make, or Python.
+
+With `flutter_rust_bridge` 2.13.0, a JavaScript build can report a Wasm dry-run
+interop warning. The explicit `build-wasm` command verifies actual Wasm
+compilation independently.
+
+The build runner's focused Windows-compatible tests run with the root SDK:
+
+```powershell
+dart test test/devtools_web_tool_test.dart
+```
+
+### Existing Flutter Workflows
+
 Run the release web standalone form:
 
 ```sh

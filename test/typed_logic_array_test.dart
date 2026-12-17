@@ -135,7 +135,6 @@ class _SampleArray extends TypedLogicArray<_SampleStructure, _SampleValue> {
   final String schema;
   final List<String>? _constructionDimensionNames;
 
-  // ignore: use_super_parameters - fixes the element builder for this subtype.
   _SampleArray(
     List<int> dimensions, {
     required this.schema,
