@@ -244,6 +244,10 @@ class _BigLogicValue extends LogicValue {
     if (!this[-1].isValid) {
       // for affected bits of value: zero out value
       value &= _mask >> shamt;
+      if (this[-1] == LogicValue.z) {
+        // z sign bit: shifted-in bits are z (value bit high, invalid high)
+        value |= _mask ^ (_mask >> shamt);
+      }
 
       // for affected bits of invalid: make sure they are high
       invalid |= ~_mask >> shamt;
