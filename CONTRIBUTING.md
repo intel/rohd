@@ -150,7 +150,7 @@ Keep the root `pubspec_overrides.yaml` and its Dart-only local workspace member:
 
 ```yaml
 workspace:
-	- packages/rohd_hierarchy
+  - packages/rohd_hierarchy
 ```
 
 Retain any existing `dependency_overrides` when editing the workspace list.
@@ -187,12 +187,12 @@ Select Flutter >=3.44 and include the Flutter members in the root override:
 
 ```yaml
 workspace:
-	- packages/rohd_hierarchy
-	- packages/rohd_waveform
-	- packages/rohd_devtools_widgets
-	- packages/rohd_source_navigator
-	- packages/rohd_live_debugger
-	- rohd_devtools_extension
+  - packages/rohd_hierarchy
+  - packages/rohd_waveform
+  - packages/rohd_devtools_widgets
+  - packages/rohd_source_navigator
+  - packages/rohd_live_debugger
+  - rohd_devtools_extension
 ```
 
 Resolve the workspace from the repository root so in-repository dependencies

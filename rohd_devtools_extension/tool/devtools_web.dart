@@ -11,6 +11,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
 final repository = File.fromUri(Platform.script).parent.parent.parent.absolute;
@@ -29,7 +30,8 @@ void linkDirectory(Directory source, Directory destination) {
   if (!source.existsSync()) {
     return;
   }
-  final type = FileSystemEntity.typeSync(destination.path, followLinks: false);
+  final link = Link(p.normalize(destination.path));
+  final type = FileSystemEntity.typeSync(link.path, followLinks: false);
   if (type != FileSystemEntityType.notFound) {
     final sourcePath = source.resolveSymbolicLinksSync();
     final destinationPath = destination.resolveSymbolicLinksSync();
@@ -51,7 +53,7 @@ void linkDirectory(Directory source, Directory destination) {
       '%ROHD_LINK%',
       '%ROHD_TARGET%',
     ], environment: {
-      'ROHD_LINK': '"${destination.path}"',
+      'ROHD_LINK': '"${link.path}"',
       'ROHD_TARGET': '"${source.path}"',
     });
     if (result.exitCode != 0) {
@@ -59,7 +61,7 @@ void linkDirectory(Directory source, Directory destination) {
           '${result.stdout}${result.stderr}', destination.path);
     }
   } else {
-    Link(destination.path).createSync(source.path);
+    link.createSync(source.path);
   }
 }
 

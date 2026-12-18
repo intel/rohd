@@ -260,7 +260,7 @@ jobs:
           version: 3.44.0
 
       - name: Prepare workspace Pub overrides
-        run: bash tool/gh_actions/write_local_package_overrides.sh
+        run: bash tool/gh_actions/write_local_package_overrides.sh --full-workspace
 
       - name: Install workspace dependencies
         run: flutter pub get
@@ -313,7 +313,7 @@ jobs:
           version: 3.47.2
 
       - name: Prepare workspace Pub overrides
-        run: bash ../../tool/gh_actions/write_local_package_overrides.sh
+        run: bash ../../tool/gh_actions/write_local_package_overrides.sh --full-workspace
 
       - name: Install package dependencies
         run: flutter pub get

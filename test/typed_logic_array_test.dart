@@ -138,10 +138,10 @@ class _SampleArray extends TypedLogicArray<_SampleStructure, _SampleValue> {
   _SampleArray(
     List<int> dimensions, {
     required this.schema,
-    List<String>? dimensionNames,
-    String? name,
-    Naming? naming,
-    int numUnpackedDimensions = 0,
+    super.dimensionNames,
+    super.name,
+    super.naming,
+    super.numUnpackedDimensions = 0,
   })  : _constructionDimensionNames = dimensionNames == null
             ? null
             : List<String>.unmodifiable(dimensionNames),
@@ -149,10 +149,6 @@ class _SampleArray extends TypedLogicArray<_SampleStructure, _SampleValue> {
           dimensions,
           _SampleStructure.new,
           valueCodec: _sampleValueCodec,
-          dimensionNames: dimensionNames,
-          name: name,
-          naming: naming,
-          numUnpackedDimensions: numUnpackedDimensions,
         );
 
   @override

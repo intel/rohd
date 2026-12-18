@@ -7,9 +7,13 @@
 // 2026 December 17
 // Author: Desmond Kirkpatrick <desmond.a.kirkpatrick@intel.com>
 
+@TestOn('vm')
+library;
+
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '../rohd_devtools_extension/tool/devtools_web.dart' as web;
@@ -162,7 +166,7 @@ void main() {
     expect(
         File.fromUri(destination.uri.resolve('value.txt')).readAsStringSync(),
         'after');
-    Link(destination.path).deleteSync();
+    Link(p.normalize(destination.path)).deleteSync();
     expect(sourceFile.existsSync(), isTrue);
   });
 

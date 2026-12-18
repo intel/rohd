@@ -2,15 +2,34 @@
 // SPDX-License-Identifier: BSD-3-Clause
 //
 // write_local_package_overrides.dart
-// Prepares the local workspace overrides without replacing existing files.
+// Preserves local overrides and optionally enables the full Flutter workspace.
 //
 // 2026 December 16
 // Author: Desmond A. Kirkpatrick and Copilot
 
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:yaml/yaml.dart';
+
 /// Creates the overrides needed by the Flutter workspace and tutorial.
-void writeLocalPackageOverrides(Directory root) {
+void writeLocalPackageOverrides(Directory root, {bool fullWorkspace = false}) {
+  if (fullWorkspace) {
+    final file = File.fromUri(root.uri.resolve('pubspec_overrides.yaml'));
+    final configuration = jsonDecode(jsonEncode(
+            file.existsSync() ? loadYaml(file.readAsStringSync()) ?? {} : {}))
+        as Map<String, dynamic>;
+    configuration['workspace'] = [
+      'packages/rohd_hierarchy',
+      'packages/rohd_waveform',
+      'packages/rohd_devtools_widgets',
+      'packages/rohd_source_navigator',
+      'packages/rohd_live_debugger',
+      'rohd_devtools_extension',
+    ];
+    file.writeAsStringSync(
+        '${const JsonEncoder.withIndent('  ').convert(configuration)}\n');
+  }
   final overrides = {
     'doc/tutorials/chapter_9/rohd_vf_example/pubspec_overrides.yaml': '''
 dependency_overrides:
@@ -35,4 +54,16 @@ dependency_overrides:
   }
 }
 
-void main() => writeLocalPackageOverrides(Directory.current);
+void main(List<String> arguments) {
+  if (arguments.length > 1 ||
+      (arguments.isNotEmpty && arguments.single != '--full-workspace')) {
+    stderr.writeln(
+        'Usage: write_local_package_overrides.dart [--full-workspace]');
+    exitCode = 2;
+    return;
+  }
+  writeLocalPackageOverrides(
+    File.fromUri(Platform.script).parent.parent.parent,
+    fullWorkspace: arguments.contains('--full-workspace'),
+  );
+}

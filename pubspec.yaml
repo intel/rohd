@@ -23,3 +23,4 @@ dev_dependencies:
   coverage: ^1.10.0
   crypto: ^3.0.6
   lints: ^5.0.0
+  path: ^1.9.0

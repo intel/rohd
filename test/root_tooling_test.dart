@@ -14,6 +14,7 @@ import 'dart:io';
 
 import 'package:rohd/src/utilities/executable.dart';
 import 'package:test/test.dart';
+import 'package:yaml/yaml.dart';
 
 import '../tool/gh_actions/check_tmp_test.dart';
 import '../tool/gh_actions/write_local_package_overrides.dart';
@@ -89,6 +90,46 @@ void main() {
     expect(executableExists('rohd-nonexistent-executable-72d9'), isFalse);
   });
 
+  test('workspace preparation CLI finds its root from a package directory',
+      () async {
+    final root = await Directory.systemTemp.createTemp('rohd_workspace_cli_');
+    addTearDown(() => root.delete(recursive: true));
+    final script = File.fromUri(
+        root.uri.resolve('tool/gh_actions/write_local_package_overrides.dart'));
+    await script.parent.create(recursive: true);
+    await File('tool/gh_actions/write_local_package_overrides.dart')
+        .copy(script.path);
+    final package =
+        Directory.fromUri(root.uri.resolve('packages/rohd_devtools_widgets/'));
+    await package.create(recursive: true);
+    await Directory.fromUri(root.uri.resolve('rohd_devtools_extension/'))
+        .create(recursive: true);
+    await Directory.fromUri(
+            root.uri.resolve('doc/tutorials/chapter_9/rohd_vf_example/'))
+        .create(recursive: true);
+
+    final result = await Process.run(
+        Platform.resolvedExecutable,
+        [
+          '--packages=${File('.dart_tool/package_config.json').absolute.path}',
+          script.path,
+          '--full-workspace',
+        ],
+        workingDirectory: package.path);
+
+    expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+    final configuration = loadYaml(
+        await File.fromUri(root.uri.resolve('pubspec_overrides.yaml'))
+            .readAsString()) as YamlMap;
+    expect(
+        configuration['workspace'], contains('packages/rohd_devtools_widgets'));
+    expect(configuration['workspace'], contains('rohd_devtools_extension'));
+    expect(
+        File.fromUri(package.uri.resolve('pubspec_overrides.yaml'))
+            .existsSync(),
+        isFalse);
+  });
+
   test('workspace overrides preserve existing local configuration', () async {
     final root = await Directory.systemTemp.createTemp('rohd_overrides_');
     addTearDown(() => root.delete(recursive: true));
@@ -96,12 +137,37 @@ void main() {
         'doc/tutorials/chapter_9/rohd_vf_example/pubspec_overrides.yaml'));
     final devtools = File.fromUri(
         root.uri.resolve('rohd_devtools_extension/pubspec_overrides.yaml'));
+    final workspace = File.fromUri(root.uri.resolve('pubspec_overrides.yaml'));
+    const original = 'workspace: [packages/rohd_hierarchy]\n'
+        'dependency_overrides:\n'
+        '  custom_package:\n'
+        '    path: ../local-package\n';
+    await workspace.writeAsString(original);
     await tutorial.parent.create(recursive: true);
     await devtools.parent.create(recursive: true);
     await devtools.writeAsString('existing settings\n');
     writeLocalPackageOverrides(root);
     expect(await tutorial.readAsString(),
         contains('path: ../../../../packages/rohd_hierarchy'));
+    expect(await devtools.readAsString(), 'existing settings\n');
+    expect(await workspace.readAsString(), original);
+
+    writeLocalPackageOverrides(root, fullWorkspace: true);
+    final configuration = loadYaml(await workspace.readAsString()) as YamlMap;
+    expect(configuration['workspace'], [
+      'packages/rohd_hierarchy',
+      'packages/rohd_waveform',
+      'packages/rohd_devtools_widgets',
+      'packages/rohd_source_navigator',
+      'packages/rohd_live_debugger',
+      'rohd_devtools_extension',
+    ]);
+    expect(configuration['dependency_overrides'], {
+      'custom_package': {'path': '../local-package'},
+    });
+    final prepared = await workspace.readAsString();
+    writeLocalPackageOverrides(root, fullWorkspace: true);
+    expect(await workspace.readAsString(), prepared);
     expect(await devtools.readAsString(), 'existing settings\n');
   });
 }
