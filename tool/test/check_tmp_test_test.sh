@@ -5,7 +5,7 @@
 #
 # check_tmp_test_test.sh
 # Test the temporary-output guard with absent/empty directories and leftovers.
-# All fixtures are temporary; no repository outputs are removed or SDK commands run.
+# The wrapper runs real Dart against temporary fixtures, not the repository.
 #
 # Usage (from repo root):
 #   bash tool/test/check_tmp_test_test.sh
@@ -35,20 +35,25 @@ run_case() {
   passed=$((passed + 1))
 }
 
-run_case 0 'directory "tmp_test" is absent'
+readonly SUCCESS='Temporary test files check passed.'
+run_case 0 "$SUCCESS"
 [[ ! -e tmp_test ]]
 
 touch leftover.vcd
 run_case 1 'VCD files found in the root directory'
 rm leftover.vcd
 
+mkdir leftover.vcd
+run_case 1 'VCD files found in the root directory'
+rmdir leftover.vcd
+
 mkdir tmp_test
-run_case 0 'directory "tmp_test" is empty'
+run_case 0 "$SUCCESS"
 mkdir tmp_test/pch
 touch tmp_test/pch/systemc.h.gch
-run_case 0 'directory "tmp_test" is empty'
+run_case 0 "$SUCCESS"
 touch tmp_test/output.txt
-run_case 1 'directory "tmp_test" is not empty'
+run_case 1 'output.txt'
 rm tmp_test/output.txt tmp_test/pch/systemc.h.gch
 rmdir tmp_test/pch
 touch leftover.vcd
@@ -56,20 +61,24 @@ run_case 1 'VCD files found in the root directory'
 rm leftover.vcd
 
 touch tmp_test/output.txt
-run_case 1 'directory "tmp_test" is not empty'
+run_case 1 'output.txt'
 [[ -f tmp_test/output.txt ]]
 rm tmp_test/output.txt
 touch tmp_test/.hidden
-run_case 1 'directory "tmp_test" is not empty'
+run_case 1 '.hidden'
 rm tmp_test/.hidden
 mkdir tmp_test/nested
-run_case 1 'directory "tmp_test" is not empty'
+run_case 1 'nested'
 rmdir tmp_test/nested tmp_test
 
 touch tmp_test
-run_case 1 '"tmp_test" exists but is not a directory'
+run_case 1 'tmp_test" is not a directory'
 rm tmp_test
 ln -s missing-directory tmp_test
-run_case 1 '"tmp_test" exists but is not a directory'
+run_case 1 'tmp_test" is not a directory'
+rm tmp_test
+mkdir target
+ln -s target tmp_test
+run_case 1 'tmp_test" is not a directory'
 
 echo "$passed temporary-output guard checks passed in isolated fixtures."

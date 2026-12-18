@@ -15,6 +15,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/executable.dart';
 import 'package:rohd/src/utilities/vcd_parser.dart';
 import 'package:test/test.dart';
 
@@ -440,7 +441,7 @@ void main() {
           isTrue,
         );
       },
-      skip: Process.runSync('which', ['fst2vcd']).exitCode != 0,
+      skip: !executableExists('fst2vcd'),
     );
 
     test(
@@ -498,7 +499,7 @@ void main() {
         }
         expect(mismatches, isEmpty);
       },
-      skip: Process.runSync('which', ['fst2vcd']).exitCode != 0,
+      skip: !executableExists('fst2vcd'),
     );
 
     test(
@@ -527,7 +528,7 @@ void main() {
           isTrue,
         );
       },
-      skip: Process.runSync('which', ['fst2vcd']).exitCode != 0,
+      skip: !executableExists('fst2vcd'),
     );
 
     test('writes valid header block', () {
@@ -830,8 +831,7 @@ void main() {
       expect(blocks.containsKey(4), isTrue, reason: 'hierarchy block');
 
       // Validate with fst2vcd (GTKWave tool) if available.
-      final fst2vcd = Process.runSync('which', ['fst2vcd']);
-      if (fst2vcd.exitCode == 0) {
+      if (executableExists('fst2vcd')) {
         final result = Process.runSync('fst2vcd', [fstFile.path]);
         expect(
           result.exitCode,

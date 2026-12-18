@@ -17,6 +17,7 @@ jobs:
     needs:
       - source-checks
       - project-tests
+      - windows-dart-tests
       - devcontainer-tests
       - vscode-extension
       - macos-bridge-test
@@ -29,12 +30,14 @@ jobs:
         env:
           SOURCE_RESULT: ${{ needs.source-checks.result }}
           TEST_RESULT: ${{ needs.project-tests.result }}
+          WINDOWS_RESULT: ${{ needs.windows-dart-tests.result }}
           CONTAINER_RESULT: ${{ needs.devcontainer-tests.result }}
           VSCODE_EXTENSION_RESULT: ${{ needs.vscode-extension.result }}
           MACOS_BRIDGE_RESULT: ${{ needs.macos-bridge-test.result }}
         run: |
           [[           "$SOURCE_RESULT" == success &&
           "$TEST_RESULT" == success &&
+          "$WINDOWS_RESULT" == success &&
           "$CONTAINER_RESULT" == success &&
           "$VSCODE_EXTENSION_RESULT" == success &&
           "$MACOS_BRIDGE_RESULT" == success ]]
@@ -132,6 +135,26 @@ jobs:
 
       - name: Build and verify Marketplace VSIX
         run: make verify-vsix
+
+  windows-dart-tests:
+    name: Dart tests (Windows)
+    permissions: {}
+    timeout-minutes: 60
+    runs-on: windows-latest
+    env:
+      # Optional native backends are not installed in this Dart-only job.
+      CI: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+      - name: Disable the Flutter Pub workspace
+        run: Remove-Item pubspec_overrides.yaml
+      - name: Resolve Dart dependencies
+        run: dart pub get
+      - name: Run root VM tests
+        run: dart tool/run_tests.dart vm
+      - name: Check temporary test files
+        run: dart tool/gh_actions/check_tmp_test.dart
 
   project-tests:
     name: Project Tests (${{ matrix.os }}, ${{ matrix.platform }})
@@ -237,7 +260,7 @@ jobs:
           version: 3.44.0
 
       - name: Prepare workspace Pub overrides
-        run: bash tool/gh_actions/write_local_package_overrides.sh
+        run: bash tool/gh_actions/write_local_package_overrides.sh --full-workspace
 
       - name: Install workspace dependencies
         run: flutter pub get
@@ -290,7 +313,7 @@ jobs:
           version: 3.47.2
 
       - name: Prepare workspace Pub overrides
-        run: bash ../../tool/gh_actions/write_local_package_overrides.sh
+        run: bash ../../tool/gh_actions/write_local_package_overrides.sh --full-workspace
 
       - name: Install package dependencies
         run: flutter pub get

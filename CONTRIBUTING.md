@@ -40,12 +40,31 @@ The [ROHD Forum](https://intel.github.io/rohd-website/forum/rohd-forum/) is a pe
 
 ### Requirements
 
-You must have [Dart](https://dart.dev/) installed on your system to use ROHD. You can find detailed instructions for how to install Dart here: <https://dart.dev/get-dart>
+ROHD runs natively on Linux, macOS, and Windows. For ROHD design, Dart
+simulation, and SystemVerilog/SystemC generation, install a
+[Dart SDK >=3.6](https://dart.dev/get-dart). A recent stable SDK is recommended
+for contributor analysis and lint checks. Git is needed to clone this checkout.
+
+**Flutter is not required for Dart-only ROHD work.** Install Flutter >=3.44
+only when developing the Flutter debugger or resolving the full Flutter
+workspace. Flutter includes Dart; use its bundled Dart SDK for that workspace.
+Using the hosted debugger and viewers does not require installing Flutter.
+
+The root test/check runners and debugger web build/package runner are Dart
+programs. They do not require Bash, Make, Python, WSL, or a Unix utility suite
+on Windows. Existing shell wrappers are optional compatibility entry points.
+Native Linux/macOS debugger builds and some coverage/release utilities still
+use shell/Make recipes and their platform-specific toolchains; this does not
+make those tools prerequisites for running ROHD or its VM tests.
+
+### Optional Backends And Tools
 
 [Icarus Verilog](https://steveicarus.github.io/iverilog/),
 [Verilator](https://verilator.org/guide/latest/install.html), and SystemC are
-optional for local development. They provide additional generated-code and
-simulation coverage; CI requires them, and the Codespaces setup installs them.
+optional for local development, including the VM test suite. ROHD's own
+simulator does not use them, and generating HDL does not require compiling it.
+They provide additional generated-code and simulation coverage; CI requires
+them, and the Codespaces setup installs them.
 Icarus installation instructions are available at
 <https://iverilog.fandom.com/wiki/Installation_Guide>.
 
@@ -56,6 +75,10 @@ On macOS, install the optional Verilator and SystemC tools with
 bash tool/gh_actions/install_verilator.sh
 bash tool/gh_actions/install_systemc.sh
 ```
+
+These are optional Unix setup helpers, not prerequisites for the Dart runners.
+On Windows, install a backend's native tools only when you need that backend;
+WSL is an alternative for Linux-only backend/toolchain workflows.
 
 SystemC discovery checks the standard Apple Silicon and Intel Homebrew
 prefixes. Xcode Command Line Tools are needed for C++ compilation. For a
@@ -93,7 +116,14 @@ The Dart extension extends VSCode with support for the Dart programming language
 
 If you're developing on a remote host, VSCode has a Remote SSH extension that can help: <https://code.visualstudio.com/docs/remote/ssh>
 
-If you're on Microsoft Windows, you may want to consider developing with Ubuntu WSL for a Linux environment: <https://learn.microsoft.com/windows/wsl/install>
+On Windows, use PowerShell and the native Dart/Flutter SDKs. WSL is optional,
+not required for core ROHD, VM tests, or debugger web builds.
+
+If multiple SDKs are installed, check which executables your terminal uses:
+`Get-Command dart,flutter` in PowerShell, or `command -v dart flutter` on
+Linux/macOS. In VS Code, use **Flutter: Change SDK** to select the Flutter SDK
+directory (not its `bin` directory), then open a new terminal. Fully restart VS
+Code after changing the Windows PATH if it still selects an older SDK.
 
 #### In GitHub Codespaces
 
@@ -105,14 +135,86 @@ The below button will allow you to create a GitHub Codespace with ROHD already c
 
 ### Cloning and Running the Tests
 
-Once requirements are installed, you can clone and run the test suite:
+Clone the repository, then choose the Dart-only or full Flutter setup below.
+The plain Dart commands shown here work in PowerShell as well as Linux/macOS
+terminals; no Makefile or shell launcher is needed.
 
 ```shell
 git clone https://github.com/intel/rohd.git
 cd rohd
-flutter pub get
-dart test
 ```
+
+#### Dart-Only Checkout
+
+Keep the root `pubspec_overrides.yaml` and its Dart-only local workspace member:
+
+```yaml
+workspace:
+  - packages/rohd_hierarchy
+```
+
+Retain any existing `dependency_overrides` when editing the workspace list.
+Do not delete or move the override just to avoid Flutter: keeping compatible
+Dart-only members local ensures tests exercise this checkout, not hosted copies.
+Leave the Flutter members out of this configuration.
+
+```shell
+dart pub get
+dart run example/example.dart
+dart tool/run_tests.dart vm
+```
+
+The VM runner does not need Node.js. Use `dart tool/run_tests.dart node` for
+Node-platform tests, or omit the argument to run both VM and Node suites
+(which requires Node.js). External simulators remain optional locally.
+
+For Dart-only analysis, target the Dart directories rather than the repository
+root, which also contains Flutter source:
+
+```shell
+dart analyze lib
+dart analyze test
+dart analyze tool
+```
+
+Analyze `example` and `benchmark` as needed. Flutter sources will not have normal
+workspace dependency resolution in this mode; use the full setup below to edit
+and analyze the debugger and Flutter companion packages together.
+
+#### Full Flutter Workspace
+
+Select Flutter >=3.44 and include the Flutter members in the root override:
+
+```yaml
+workspace:
+  - packages/rohd_hierarchy
+  - packages/rohd_waveform
+  - packages/rohd_devtools_widgets
+  - packages/rohd_source_navigator
+  - packages/rohd_live_debugger
+  - rohd_devtools_extension
+```
+
+Resolve the workspace from the repository root so in-repository dependencies
+use local packages and the editor sees the Flutter dependencies:
+
+```shell
+flutter pub get
+dart tool/run_tests.dart vm
+```
+
+Opening the multi-package VS Code workspace is useful, but does not itself
+change Pub workspace membership. Keep the editor SDK, terminal SDK, and root
+workspace list consistent.
+
+For full root developer checks, run `dart tool/run_checks.dart`; use
+`--skip-tests` to omit tests. The default checks include both VM and Node tests
+and therefore need Node.js. The check runner currently selects Flutter whenever
+the root override exists, even for a hierarchy-only workspace. For Dart-only
+work, use the direct analysis and VM-test commands above instead. Neither runner
+installs optional simulators; missing tools reduce backend coverage.
+
+#### Optional Backend Coverage
 
 Missing Icarus and Verilator tools skip their checks locally. To bypass an
 installed but incompatible Icarus, set `ROHD_SKIP_IVERILOG=1`. For a quieter
@@ -139,32 +241,43 @@ external-simulator coverage. Set
 `ROHD_REQUIRE_IVERILOG=1` to make missing or explicitly disabled Icarus tools
 a failure.
 
-The repository is a Pub workspace that includes a Flutter app in
-`rohd_devtools_extension/` and Flutter packages. Run `flutter pub get` from
-the repository root to resolve all in-repository packages together.
+Import `package:rohd/rohd_test.dart` for `SimCompare` and `Vector`. Icarus
+vector comparisons probe enum support and use packed SystemVerilog when the
+compiler cannot handle enum casts or assignments. An explicit
+`synthesizerConfiguration` overrides this selection. Tests that invoke Icarus
+directly can use `SimCompare.canRunIcarus`, including `buildOnly: true` when
+`vvp` is not needed.
 
-For Dart-only ROHD work, you can instead temporarily move the root
-`pubspec_overrides.yaml` aside and resolve the root package with Dart:
+#### Debugger Web Builds On Any Platform
 
-```shell
-mv pubspec_overrides.yaml pubspec_overrides.yaml.bak
-dart pub get
-```
-
-This removes the workspace membership, so dependencies resolve normally
-instead of using the local workspace packages. Analyze Dart directories
-individually rather than running `dart analyze` at the repository root, which
-also includes the Flutter app and other workspace packages:
+With Flutter >=3.44 installed, the isolated web runner can build the debugger
+without expanding a Dart-only root workspace:
 
 ```shell
-dart analyze lib
-dart analyze test
-dart analyze tool
+dart rohd_devtools_extension/tool/devtools_web.dart js
+dart rohd_devtools_extension/tool/devtools_web.dart devtools-package
+dart rohd_devtools_extension/tool/devtools_web.dart devtools-package-check
 ```
 
-Analyze other Dart directories as needed. Restore the workspace configuration
-with `mv pubspec_overrides.yaml.bak pubspec_overrides.yaml`, then run
-`flutter pub get` from the root to use the full workspace again.
+`js` builds and serves the standalone app until Ctrl+C; run the other commands
+separately. Use `wasm` for the Wasm standalone build with JavaScript fallback.
+These commands use local ROHD companion sources and prepared viewer assets;
+they do not require Bash, Make, Python, or compiling Rust. They are web builds,
+not native Windows desktop builds.
+
+If Flutter is not on PATH or the default SDK is too old, set `ROHD_FLUTTER_BIN`.
+For example, in PowerShell:
+
+```powershell
+$env:ROHD_FLUTTER_BIN = 'C:\tools\flutter-3.50.3\bin\flutter.bat'
+dart rohd_devtools_extension/tool/devtools_web.dart prepare
+```
+
+On Linux/macOS, use `export ROHD_FLUTTER_BIN=/path/to/flutter/bin/flutter`.
+This setting selects the SDK for the web runner only; it does not switch the
+VS Code analyzer SDK or the SDK used by root workspace commands. See the
+[debugger guide](rohd_devtools_extension/README.md#cross-platform-web-builds-javascript-and-wasm)
+for browser, asset, output-directory, and serving requirements.
 
 For AI-assisted hardware modeling, the repository includes a
 [ROHD hardware skill](.github/skills/rohd-hardware/SKILL.md). The user guide

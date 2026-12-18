@@ -26,6 +26,28 @@ For documentation, guides, and more, [**visit the ROHD Website!**](https://intel
 - [Blog](https://intel.github.io/rohd-website/blog/)
 - [Contributing](https://github.com/intel/rohd/blob/main/CONTRIBUTING.md)
 
+### Platform Requirements
+
+ROHD runs natively on **Linux, macOS, and Windows**. Designing hardware,
+running ROHD's Dart simulator, and generating SystemVerilog or SystemC require
+only a **Dart SDK >=3.6** and the dependencies installed by `dart pub get`.
+In an existing Dart project, add ROHD with `dart pub add rohd`.
+
+| Workflow | Additional requirements |
+| --- | --- |
+| ROHD design, simulation, and code generation | None: no Flutter, HDL simulator, shell scripts, or Make required. |
+| Compare generated code with external simulators | Optional Icarus Verilog, Verilator, or SystemC and the corresponding native toolchain. |
+| Run the test suite on Node | Node.js; use the VM tests when Node is not installed. |
+| Use the hosted debugger/viewers | A browser; no local Flutter build required. |
+| Build the debugger or develop the full Flutter workspace | Flutter >=3.44, which includes Dart; a browser for the web app. |
+
+For checkout setup, local-package resolution, and cross-platform Dart test
+commands, see [the contributor guide](CONTRIBUTING.md#getting-started).
+The [debugger guide](rohd_devtools_extension/README.md#cross-platform-web-builds-javascript-and-wasm)
+documents the Dart web build/package runner. These workflows do not require
+WSL, Git Bash, or Make on Windows. Some native-app and release utilities still
+use platform-specific tooling.
+
 ### Start a component development area
 
 Create a small standalone package for experimenting with a ROHD module,

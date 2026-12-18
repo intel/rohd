@@ -15,6 +15,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/executable.dart';
 import 'package:rohd/src/utilities/vcd_parser.dart';
 import 'package:test/test.dart';
 
@@ -116,17 +117,12 @@ void main() {
     final mod = _SimpleWaveModule(a);
     await mod.build();
 
-    Directory(_tempDumpDir).createSync(recursive: true);
-    final dumpPath = _temporaryVcdPath('serviceRegistration');
-
-    WaveformService.fromOutputPath(mod, outputPath: dumpPath);
+    WaveformService(mod);
 
     final service = ModuleServices.instance.lookup<WaveformService>();
     expect(service, isNotNull);
     final waveformJson = jsonEncode(service!.toJson());
     expect(waveformJson, contains('"format":"vcd"'));
-
-    File(dumpPath).deleteSync();
   });
 
   test('does not enable DevTools streaming by default', () async {
@@ -179,7 +175,7 @@ void main() {
       everyElement(equals([(10, '00000000')])),
     );
 
-    if (Process.runSync('which', ['fst2vcd']).exitCode == 0) {
+    if (executableExists('fst2vcd')) {
       final conversion = Process.runSync('fst2vcd', [fstPath]);
       expect(
         conversion.exitCode,
@@ -447,7 +443,7 @@ void main() {
         reason: 'the inverted output must match the later input transition');
 
     File(fstPath).deleteSync();
-  }, skip: Process.runSync('which', ['fst2vcd']).exitCode != 0);
+  }, skip: !executableExists('fst2vcd'));
 
   test('streams VCD signal values to WaveformDataService', () async {
     final a = Logic(name: 'a');

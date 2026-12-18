@@ -5,6 +5,8 @@ ROOT := $(shell pwd)
 WORKSPACE_ROOT := $(abspath $(ROOT)/..)
 FLUTTER_WEB_BUILD_ARGS ?=
 DEVTOOLS_EXTENSION_WASM ?= 0
+DART ?= dart
+WEB_DRIVER := $(ROOT)/tool/devtools_web.dart
 LOCAL_WIDGETS_DIR := $(ROOT)/../packages/rohd_devtools_widgets
 COVERAGE_SCRIPT := $(WORKSPACE_ROOT)/tool/coverage/generate_coverage.sh
 COVERAGE_VIEW_SCRIPT := $(WORKSPACE_ROOT)/tool/coverage/view_coverage.sh
@@ -23,11 +25,11 @@ viewer-artifacts:
 
 # Build and install the opt-in Dart DevTools package's web payload.
 devtools-package:
-	@cd "$(WORKSPACE_ROOT)" && DEVTOOLS_EXTENSION_WASM="$(DEVTOOLS_EXTENSION_WASM)" bash tool/gh_actions/devtool/install_devtools.sh
+	@DEVTOOLS_EXTENSION_WASM="$(DEVTOOLS_EXTENSION_WASM)" $(DART) "$(WEB_DRIVER)" devtools-package
 
 # Verify DevTools discovers the installed package and its required assets.
 devtools-package-check:
-	@cd "$(WORKSPACE_ROOT)" && bash tool/gh_actions/devtool/test_devtools_install.sh
+	@$(DART) "$(WEB_DRIVER)" devtools-package-check
 
 # Run the lightweight cubit and widget tests on the Flutter VM. The extension
 # entry point uses `dart:js_interop`, but these tests exercise platform-neutral
@@ -79,15 +81,8 @@ web/dart_wellen: assets/.staged
 		{ echo "ERROR: Missing packaged Wellen web runtime in $@. Supply the built viewer artifacts before running DevTools." >&2; exit 1; }
 
 # Build web version with Flutter - output: build/web/index.html (Flutter's main artifact)
-build/web/index.html: web/dart_wellen pubspec.yaml $(DART_SOURCES)
-	@echo "Building Flutter debugger web app..."
-	@cd "$(WORKSPACE_ROOT)" && flutter pub get
-	@flutter build web --release --target=lib/main_standalone.dart $(FLUTTER_WEB_BUILD_ARGS)
-	@bash $(ROOT)/scripts/verify_elk_distribution.sh $(ROOT)/build/web/assets
-	@echo "Copying widget artifacts into build/web..."
-	@rm -rf $(ROOT)/build/web/dart_wellen
-	@cp -r $(ROOT)/web/dart_wellen $(ROOT)/build/web/
-	@echo "Web build ready at: build/web/"
+build/web/index.html: pubspec.yaml $(DART_SOURCES) $(WEB_DRIVER)
+	@$(DART) "$(WEB_DRIVER)" build-js --output="$(ROOT)/build/web" $(FLUTTER_WEB_BUILD_ARGS)
 
 # Legacy target for compatibility
 web: build/web/index.html
@@ -95,24 +90,15 @@ web: build/web/index.html
 # Force a fresh release build. FLUTTER_WEB_BUILD_ARGS can set deployment
 # options such as a repository-scoped base href.
 web-release:
-	@rm -f build/web/index.html
-	@$(MAKE) build/web/index.html
+	@$(DART) "$(WEB_DRIVER)" build-js --output="$(ROOT)/build/web" $(FLUTTER_WEB_BUILD_ARGS)
 
 # Run web standalone version (development - no stamp, always runs)
-web-run: web/dart_wellen
-	@echo "Ensuring ports are free..."
-	@bash $(ROOT)/scripts/free_ports.sh
-	@echo "Running Flutter web standalone app..."
-	@cd "$(WORKSPACE_ROOT)" && flutter pub get
-	@flutter run -d web-server --web-port=9099 --web-hostname=127.0.0.1 lib/main_standalone.dart
+web-run:
+	@$(DART) "$(WEB_DRIVER)" web-debug
 
 # Run web standalone version in profile mode (faster startup, limited debugging)
-web-run-profile: web/dart_wellen
-	@echo "Ensuring ports are free..."
-	@bash $(ROOT)/scripts/free_ports.sh
-	@echo "Running Flutter web standalone app (profile mode)..."
-	@cd "$(WORKSPACE_ROOT)" && flutter pub get
-	@flutter run -d web-server --web-port=9099 --web-hostname=127.0.0.1 --profile lib/main_standalone.dart
+web-run-profile:
+	@$(DART) "$(WEB_DRIVER)" web-profile
 
 # Build Linux standalone version - output: build/linux/release/rohd_devtools
 build/linux/release: assets/.staged pubspec.yaml $(DART_SOURCES)
@@ -188,13 +174,7 @@ clean-macos:
 
 # Clean web build artifacts
 clean-web:
-	@echo "Cleaning web build artifacts..."
-	-rm -rf $(ROOT)/build/web
-	-rm -rf $(ROOT)/build/flutter_assets
-	-rm -rf $(ROOT)/build/extension
-	@echo "Removing stale web asset files from parent directory..."
-	-rm -f $(ROOT)/web/schematic_layout_bridge.js
-	-rm -rf $(ROOT)/web/assets/js
+	@$(DART) "$(WEB_DRIVER)" clean-web
 
 # Clean staged assets (copied from widgets)
 clean-assets:

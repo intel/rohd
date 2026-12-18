@@ -16,7 +16,7 @@
 set -euo pipefail
 
 unset CI ROHD_SKIP_IVERILOG ROHD_REQUIRE_IVERILOG ROHD_REQUIRE_VERILATOR
-unset FAIL_STEP IVERILOG_STATUS VM_STATUS FFI_STATUS NODE_STATUS
+unset FAIL_STEP IVERILOG_STATUS
 
 readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
@@ -109,68 +109,20 @@ run_case 2 --skip-tests unexpected
 
 echo "$passed project-check cases passed using isolated stubs."
 
-cp "$REPO_ROOT/tool/gh_actions/run_tests.sh" "$FIXTURE/tool/gh_actions/"
+ln -s "$(command -v dirname)" "$FIXTURE/bin/dirname"
 printf '%s\n' '#!/bin/bash' \
-  'printf "dart %s NODE_OPTIONS=%s\n" "$*" "${NODE_OPTIONS:-unset}" >> "$CHECK_LOG"' \
-  'if [[ "$*" == "test --platform node --preset no-ffi" ]]; then exit "${NODE_STATUS:-0}"; fi' \
-  'if [[ "$*" == "test test/systemc_ffi_cosim_test.dart" ]]; then exit "${FFI_STATUS:-0}"; fi' \
-  'exit "${VM_STATUS:-0}"' > "$FIXTURE/bin/dart"
+  '[[ $# -eq 2 && "$1" -ef "$DART_TEST_RUNNER" && "$2" == node ]] || exit 99' \
+  '[[ "$PWD" == "$TEST_WORKING_DIRECTORY" && "$NODE_OPTIONS" == existing ]] || exit 99' \
+  'exit 73' > "$FIXTURE/bin/dart"
 chmod +x "$FIXTURE/bin/dart"
 
-run_tests_case() {
-  local expected="$1"
-  shift
-  local status=0
-  : > "$CHECK_LOG"
-  PATH="$FIXTURE/bin" NODE_OPTIONS=existing /bin/bash tool/gh_actions/run_tests.sh "$@" \
-    > "$FIXTURE/output" 2>&1 || status=$?
-  if [[ "$status" -ne "$expected" ]]; then
-    cat "$FIXTURE/output"
-    echo "Expected exit $expected, got $status for test platform: $*" >&2
-    exit 1
-  fi
-}
+status=0
+PATH="$FIXTURE/bin" DART_TEST_RUNNER="$REPO_ROOT/tool/run_tests.dart" \
+  TEST_WORKING_DIRECTORY="$PWD" NODE_OPTIONS=existing \
+  /bin/bash "$REPO_ROOT/tool/gh_actions/run_tests.sh" node || status=$?
+if [[ "$status" -ne 73 ]]; then
+  echo "Expected the test wrapper to forward the Dart runner's exit 73; got $status." >&2
+  exit 1
+fi
 
-readonly VM_CALL='dart test --preset no-ffi NODE_OPTIONS=existing'
-readonly FFI_CALL='dart test test/systemc_ffi_cosim_test.dart NODE_OPTIONS=existing'
-readonly NODE_CALL='dart test --platform node --preset no-ffi NODE_OPTIONS=--max-old-space-size=8192'
-for platform in '' all vm node; do
-  if [[ -z "$platform" ]]; then
-    run_tests_case 0
-  else
-    run_tests_case 0 "$platform"
-  fi
-  case "$platform" in
-    vm) [[ "$(cat "$CHECK_LOG")" == "$VM_CALL"$'\n'"$FFI_CALL" ]] ;;
-    node) [[ "$(cat "$CHECK_LOG")" == "$NODE_CALL" ]] ;;
-    *) [[ "$(cat "$CHECK_LOG")" == "$VM_CALL"$'\n'"$FFI_CALL"$'\n'"$NODE_CALL" ]] ;;
-  esac
-done
-
-run_tests_case 2 unknown
-[[ ! -s "$CHECK_LOG" ]]
-run_tests_case 2 vm node
-[[ ! -s "$CHECK_LOG" ]]
-
-export VM_STATUS=71
-run_tests_case 71 vm
-run_tests_case 71
-[[ "$(cat "$CHECK_LOG")" == "$VM_CALL" ]]
-run_tests_case 0 node
-unset VM_STATUS
-
-export FFI_STATUS=73
-run_tests_case 73 vm
-run_tests_case 73
-[[ "$(cat "$CHECK_LOG")" == "$VM_CALL"$'\n'"$FFI_CALL" ]]
-run_tests_case 0 node
-unset FFI_STATUS
-
-export NODE_STATUS=72
-run_tests_case 72 node
-run_tests_case 72
-[[ "$(cat "$CHECK_LOG")" == "$VM_CALL"$'\n'"$FFI_CALL"$'\n'"$NODE_CALL" ]]
-run_tests_case 0 vm
-unset NODE_STATUS
-
-echo '15 test-platform cases passed using isolated stubs.'
+echo 'Test runner wrapper delegation passed using an isolated stub.'

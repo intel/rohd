@@ -36,26 +36,10 @@ class FakeService implements ModuleService {
   Map<String, Object?> toJson() => <String, Object?>{'kind': 'fake'};
 }
 
-final _waveformOutputDirectories = <Directory>[];
-
-WaveformService _createWaveformService(Module module, {bool register = true}) {
-  final directory =
-      Directory.systemTemp.createTempSync('rohd_module_services_waveform_');
-  _waveformOutputDirectories.add(directory);
-  return WaveformService.fromOutputPath(module,
-      outputPath: '${directory.path}/capture.vcd', register: register);
-}
-
 void main() {
   tearDown(() async {
     await Simulator.reset();
     ModuleServices.instance.reset();
-    for (final directory in _waveformOutputDirectories) {
-      if (directory.existsSync()) {
-        directory.deleteSync(recursive: true);
-      }
-    }
-    _waveformOutputDirectories.clear();
   });
 
   group('ModuleServices registry', () {
@@ -117,8 +101,8 @@ void main() {
       final mod = SimpleModule(Logic());
       await mod.build();
 
-      final firstWaveform = _createWaveformService(mod);
-      final secondWaveform = _createWaveformService(mod);
+      final firstWaveform = WaveformService(mod);
+      final secondWaveform = WaveformService(mod);
       final firstNetlist = NetlistService(mod);
       final secondNetlist = NetlistService(mod);
       final firstSv = SystemVerilogService(mod);
@@ -139,10 +123,10 @@ void main() {
       final mod = SimpleModule(Logic());
       await mod.build();
 
-      final waveform = _createWaveformService(mod);
+      final waveform = WaveformService(mod);
       final netlist = NetlistService(mod);
       final sv = SystemVerilogService(mod);
-      _createWaveformService(mod, register: false);
+      WaveformService(mod, register: false);
       NetlistService(mod, register: false);
       SystemVerilogService(mod, register: false);
 
@@ -154,7 +138,7 @@ void main() {
     test('unregister clears matching service current accessors', () async {
       final mod = SimpleModule(Logic());
       await mod.build();
-      _createWaveformService(mod);
+      WaveformService(mod);
       NetlistService(mod);
       SystemVerilogService(mod);
 
@@ -170,7 +154,7 @@ void main() {
     test('reset clears every service current accessor', () async {
       final mod = SimpleModule(Logic());
       await mod.build();
-      _createWaveformService(mod);
+      WaveformService(mod);
       NetlistService(mod);
       SystemVerilogService(mod);
 

@@ -11,6 +11,6 @@
 
 set -euo pipefail
 
-bash tool/gh_actions/write_local_package_overrides.sh
+bash tool/gh_actions/write_local_package_overrides.sh --full-workspace
 flutter pub get
 dart pub get --directory=doc/tutorials/chapter_9/rohd_vf_example

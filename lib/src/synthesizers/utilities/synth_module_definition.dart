@@ -4445,12 +4445,13 @@ class SynthModuleDefinition {
 
     // clear out any duplicates
     final assignmentEndpoints = <(SynthLogic, SynthLogic)>{};
-    assignments.removeWhere((assignment) => !assignmentEndpoints
-        .add((assignment.src.resolved, assignment.dst.resolved)));
+    assignments
+      ..removeWhere((assignment) => !assignmentEndpoints
+          .add((assignment.src.resolved, assignment.dst.resolved)))
 
-    // add back all the partial assignments that were removed since they could
-    // not be merged
-    assignments.addAll(partialAssignments);
+      // add back all the partial assignments that were removed since they could
+      // not be merged
+      ..addAll(partialAssignments);
 
     // update the look-up table post-merge
     logicToSynthMap.clear();
