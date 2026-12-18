@@ -130,11 +130,12 @@ in the generated SystemVerilog.</p>
     original = addInput(_originalName, bus, width: bus.width);
     subset = addOutput(_subsetName, width: newWidth);
 
-    subset.setReceiverResolver(_resolveReceiver);
-    subset.setSubsetReceiverResolver(_resolveSubsetReceiver);
-    subset.makeUnassignable(
-      reason: &#39;A BusSubset view can only receive continuous assignments.&#39;,
-    );
+    subset
+      ..setReceiverResolver(_resolveReceiver)
+      ..setSubsetReceiverResolver(_resolveSubsetReceiver)
+      ..makeUnassignable(
+        reason: &#39;A BusSubset view can only receive continuous assignments.&#39;,
+      );
 
     _setup();
   }

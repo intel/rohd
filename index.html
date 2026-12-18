@@ -66,6 +66,47 @@
 <li><a href="https://intel.github.io/rohd-website/blog/">Blog</a></li>
 <li><a href="https://github.com/intel/rohd/blob/main/CONTRIBUTING.md">Contributing</a></li>
 </ul>
+<h3 id="platform-requirements">Platform Requirements</h3>
+<p>ROHD runs natively on <strong>Linux, macOS, and Windows</strong>. Designing hardware,
+running ROHD's Dart simulator, and generating SystemVerilog or SystemC require
+only a <strong>Dart SDK &gt;=3.6</strong> and the dependencies installed by <code>dart pub get</code>.
+In an existing Dart project, add ROHD with <code>dart pub add rohd</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Workflow</th>
+<th>Additional requirements</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ROHD design, simulation, and code generation</td>
+<td>None: no Flutter, HDL simulator, shell scripts, or Make required.</td>
+</tr>
+<tr>
+<td>Compare generated code with external simulators</td>
+<td>Optional Icarus Verilog, Verilator, or SystemC and the corresponding native toolchain.</td>
+</tr>
+<tr>
+<td>Run the test suite on Node</td>
+<td>Node.js; use the VM tests when Node is not installed.</td>
+</tr>
+<tr>
+<td>Use the hosted debugger/viewers</td>
+<td>A browser; no local Flutter build required.</td>
+</tr>
+<tr>
+<td>Build the debugger or develop the full Flutter workspace</td>
+<td>Flutter &gt;=3.44, which includes Dart; a browser for the web app.</td>
+</tr>
+</tbody>
+</table>
+<p>For checkout setup, local-package resolution, and cross-platform Dart test
+commands, see <a href="CONTRIBUTING.md#getting-started">the contributor guide</a>.
+The <a href="rohd_devtools_extension/README.md#cross-platform-web-builds-javascript-and-wasm">debugger guide</a>
+documents the Dart web build/package runner. These workflows do not require
+WSL, Git Bash, or Make on Windows. Some native-app and release utilities still
+use platform-specific tooling.</p>
 <h3 id="start-a-component-development-area">Start a component development area</h3>
 <p>Create a small standalone package for experimenting with a ROHD module,
 starting a reusable component, or building a verification environment from the
@@ -153,6 +194,13 @@ SPDX-License-Identifier: BSD-3-Clause</p>
 <dd>
 </dd>
 
+          <dt id="rohd_test">
+  <span class="name"><a href="rohd_test/">rohd_test</a></span> 
+
+</dt>
+<dd>Test utilities for comparing ROHD simulations with external backends.
+</dd>
+
         </dl>
       </section>
   </div> <!-- /.main-content -->
@@ -173,6 +221,7 @@ SPDX-License-Identifier: BSD-3-Clause</p>
       <li><a href="design_session_protocol/">design_session_protocol</a></li>
       <li><a href="examples/">examples</a></li>
       <li><a href="rohd/">rohd</a></li>
+      <li><a href="rohd_test/">rohd_test</a></li>
 </ol>
 
   </div>

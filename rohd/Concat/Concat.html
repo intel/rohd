@@ -126,10 +126,11 @@
 
   out.setReceiverResolver(_resolveReceiver);
   if (!isNet) {
-    out.setSubsetReceiverResolver(_resolveSubsetReceiver);
-    out.makeUnassignable(
-      reason: &#39;A Concat view can only receive continuous assignments.&#39;,
-    );
+    out
+      ..setSubsetReceiverResolver(_resolveSubsetReceiver)
+      ..makeUnassignable(
+        reason: &#39;A Concat view can only receive continuous assignments.&#39;,
+      );
   }
 }</code></pre>
 </section>

@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1, user-scalable=no">
+  <meta name="description" content="API docs for the checkVectors method from the SimCompare class, for the Dart programming language.">
+  <title>checkVectors method - SimCompare class - rohd_test library - Dart API</title>
+
+
+  
+  <link rel="preconnect" href="https://fonts.gstatic.com">
+  <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:ital,wght@0,300;0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" rel="stylesheet">
+  
+  <link rel="stylesheet" href="../../static-assets/github.css?v1">
+  <link rel="stylesheet" href="../../static-assets/styles.css?v1">
+  <link rel="icon" href="../../static-assets/favicon.png?v1">
+  
+</head>
+
+<body data-base-href="../../" data-using-base-href="false" class="light-theme">
+<div id="overlay-under-drawer"></div>
+<header id="title">
+  <span id="sidenav-left-toggle" class="material-symbols-outlined" role="button" tabindex="0">menu</span>
+  <ol class="breadcrumbs gt-separated dark hidden-xs">
+    <li><a href="../../index.html">rohd</a></li>
+    <li><a href="../../rohd_test/">rohd_test.dart</a></li>
+    <li><a href="../../rohd_test/SimCompare-class.html">SimCompare</a></li>
+    <li class="self-crumb">checkVectors static method</li>
+  </ol>
+  <div class="self-name">checkVectors</div>
+  <form class="search navbar-right" role="search">
+    <input type="text" id="search-box" autocomplete="off" disabled class="form-control typeahead" placeholder="Loading search...">
+  </form>
+  <button class="toggle" id="theme-button" title="Toggle between light and dark mode" aria-label="Light and dark mode toggle">
+    <span id="dark-theme-button" class="material-symbols-outlined" aria-hidden="true">
+      dark_mode
+    </span>
+    <span id="light-theme-button" class="material-symbols-outlined" aria-hidden="true">
+      light_mode
+    </span>
+  </button>
+</header>
+<main>
+<div
+    id="dartdoc-main-content"
+    class="main-content"
+    data-above-sidebar="rohd_test&#47;SimCompare-class-sidebar.html"
+    data-below-sidebar="">
+    <div>
+<h1><span class="kind-method">checkVectors</span> static method 
+</h1></div>
+
+    <section class="multi-line-signature">
+      
+<span class="returntype"><a href="https://api.flutter.dev/flutter/dart-async/Future-class.html">Future</a><span class="signature">&lt;<wbr><span class="type-parameter"><a href="../../rohd_test/SimCompareReport-class.html">SimCompareReport</a></span>&gt;</span></span>
+<span class="name ">checkVectors</span>(<wbr><ol class="parameter-list"> <li><span class="parameter" id="checkVectors-param-module"><span class="type-annotation"><a href="../../rohd/Module-class.html">Module</a></span> <span class="parameter-name">module</span>, </span></li>
+<li><span class="parameter" id="checkVectors-param-vectors"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/List-class.html">List</a><span class="signature">&lt;<wbr><span class="type-parameter"><a href="../../rohd_test/Vector-class.html">Vector</a></span>&gt;</span></span> <span class="parameter-name">vectors</span>, {</span></li>
+<li><span class="parameter" id="checkVectors-param-backends"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/Set-class.html">Set</a><span class="signature">&lt;<wbr><span class="type-parameter"><a href="../../rohd_test/SimCompareBackend.html">SimCompareBackend</a></span>&gt;</span>?</span> <span class="parameter-name">backends</span>, </span></li>
+<li><span class="parameter" id="checkVectors-param-excludedBackends"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/Map-class.html">Map</a><span class="signature">&lt;<wbr><span class="type-parameter"><a href="../../rohd_test/SimCompareBackend.html">SimCompareBackend</a></span>, <span class="type-parameter"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a></span>&gt;</span></span> <span class="parameter-name">excludedBackends</span> = <span class="default-value">const {}</span>, </span></li>
+<li><span class="parameter" id="checkVectors-param-requireSystemC"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/bool-class.html">bool</a>?</span> <span class="parameter-name">requireSystemC</span>, </span></li>
+<li><span class="parameter" id="checkVectors-param-systemcHome"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a>?</span> <span class="parameter-name">systemcHome</span>, </span></li>
+<li><span class="parameter" id="checkVectors-param-systemcLib"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a>?</span> <span class="parameter-name">systemcLib</span>, </span></li>
+<li><span class="parameter" id="checkVectors-param-requireVerilator"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/bool-class.html">bool</a>?</span> <span class="parameter-name">requireVerilator</span>, </span></li>
+<li><span class="parameter" id="checkVectors-param-verilatorExecutable"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a></span> <span class="parameter-name">verilatorExecutable</span> = <span class="default-value">&#39;verilator&#39;</span>, </span></li>
+<li><span class="parameter" id="checkVectors-param-requireIverilog"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/bool-class.html">bool</a>?</span> <span class="parameter-name">requireIverilog</span>, </span></li>
+<li><span class="parameter" id="checkVectors-param-skipIverilog"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/bool-class.html">bool</a>?</span> <span class="parameter-name">skipIverilog</span>, </span></li>
+<li><span class="parameter" id="checkVectors-param-iverilogExecutable"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a></span> <span class="parameter-name">iverilogExecutable</span> = <span class="default-value">&#39;iverilog&#39;</span>, </span></li>
+<li><span class="parameter" id="checkVectors-param-vvpExecutable"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a></span> <span class="parameter-name">vvpExecutable</span> = <span class="default-value">&#39;vvp&#39;</span>, </span></li>
+<li><span class="parameter" id="checkVectors-param-allowIverilogWarnings"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/bool-class.html">bool</a></span> <span class="parameter-name">allowIverilogWarnings</span> = <span class="default-value">false</span>, </span></li>
+<li><span class="parameter" id="checkVectors-param-dontDeleteSystemCTmpFiles"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/bool-class.html">bool</a></span> <span class="parameter-name">dontDeleteSystemCTmpFiles</span> = <span class="default-value">false</span>, </span></li>
+</ol>})
+
+      
+
+    </section>
+    
+<section class="desc markdown">
+  <p>Checks <code>vectors</code> against the selected simulation backends.</p>
+<p>When <code>backends</code> is omitted, <a href="../../rohd_test/SimCompare/defaultVectorBackends-constant.html">defaultVectorBackends</a> is used. Ordinary
+functional tests should use that default rather than list backends.
+Focused backend tests may pass an explicit set.</p>
+<p><code>excludedBackends</code> must provide a non-empty reason for every explicit
+exclusion. An exclusion is reported separately from an unavailable-tool
+skip and from a pass. Backend failures are collected and reported
+together with the backend that failed. <code>allowIverilogWarnings</code> and
+<code>dontDeleteSystemCTmpFiles</code> support existing specialized test fixtures
+without requiring separate ordinary backend calls.</p>
+<p>Icarus can be disabled locally with <code>ROHD_SKIP_IVERILOG=1</code>; its skipped
+status remains available in the returned report.</p>
+</section>
+
+
+    
+<section class="summary source-code" id="source">
+  <h2><span>Implementation</span></h2>
+  <pre class="language-dart"><code class="language-dart">static Future&lt;SimCompareReport&gt; checkVectors(
+  Module module,
+  List&lt;Vector&gt; vectors, {
+  Set&lt;SimCompareBackend&gt;? backends,
+  Map&lt;SimCompareBackend, String&gt; excludedBackends = const {},
+  bool? requireSystemC,
+  String? systemcHome,
+  String? systemcLib,
+  bool? requireVerilator,
+  String verilatorExecutable = &#39;verilator&#39;,
+  bool? requireIverilog,
+  bool? skipIverilog,
+  String iverilogExecutable = &#39;iverilog&#39;,
+  String vvpExecutable = &#39;vvp&#39;,
+  bool allowIverilogWarnings = false,
+  bool dontDeleteSystemCTmpFiles = false,
+}) async {
+  final selected = backends ?? defaultVectorBackends;
+  if (selected.isEmpty) {
+    throw ArgumentError.value(backends, &#39;backends&#39;, &#39;Must not be empty.&#39;);
+  }
+  for (final entry in excludedBackends.entries) {
+    if (!selected.contains(entry.key)) {
+      throw ArgumentError.value(
+        entry.key,
+        &#39;excludedBackends&#39;,
+        &#39;Excluded backends must also be selected.&#39;,
+      );
+    }
+    if (entry.value.trim().isEmpty) {
+      throw ArgumentError.value(
+        entry.value,
+        &#39;excludedBackends&#39;,
+        &#39;Every backend exclusion must include a reason.&#39;,
+      );
+    }
+  }
+
+  final results = &lt;SimCompareBackend, SimCompareBackendResult&gt;{};
+  for (final backend in SimCompareBackend.values) {
+    if (!selected.contains(backend)) {
+      continue;
+    }
+
+    final exclusionReason = excludedBackends[backend];
+    if (exclusionReason != null) {
+      results[backend] = SimCompareBackendResult._(
+        backend,
+        SimCompareBackendStatus.excluded,
+        exclusionReason,
+      );
+      continue;
+    }
+
+    try {
+      switch (backend) {
+        case SimCompareBackend.rohd:
+          await checkFunctionalVector(module, vectors);
+        case SimCompareBackend.iverilog:
+          if (kIsWeb) {
+            results[backend] = SimCompareBackendResult._(
+              backend,
+              SimCompareBackendStatus.skipped,
+              &#39;Icarus checks require the Dart VM.&#39;,
+            );
+            continue;
+          }
+          String? skipReason;
+          checkIverilogVector(
+            module,
+            vectors,
+            allowWarnings: allowIverilogWarnings,
+            requireTool: requireIverilog,
+            skipTool: skipIverilog,
+            iverilogExecutable: iverilogExecutable,
+            vvpExecutable: vvpExecutable,
+            onSkip: (reason) =&gt; skipReason = reason,
+          );
+          if (skipReason != null) {
+            results[backend] = SimCompareBackendResult._(
+              backend,
+              SimCompareBackendStatus.skipped,
+              skipReason,
+            );
+            continue;
+          }
+        case SimCompareBackend.verilator:
+          String? skipReason;
+          final passed = checkVerilatorVector(
+            module,
+            vectors,
+            requireTool: requireVerilator,
+            verilatorExecutable: verilatorExecutable,
+            onSkip: (reason) =&gt; skipReason = reason,
+          );
+          if (!passed) {
+            if (skipReason == null) {
+              throw StateError(
+                &#39;Verilator returned without passing or reporting a skip.&#39;,
+              );
+            }
+            results[backend] = SimCompareBackendResult._(
+              backend,
+              SimCompareBackendStatus.skipped,
+              skipReason,
+            );
+            continue;
+          }
+        case SimCompareBackend.systemc:
+          String? skipReason;
+          final passed = checkSystemCVector(
+            module,
+            vectors,
+            systemcHome: systemcHome,
+            systemcLib: systemcLib,
+            requireTool: requireSystemC,
+            dontDeleteTmpFiles: dontDeleteSystemCTmpFiles,
+            onSkip: (reason) =&gt; skipReason = reason,
+          );
+          if (!passed) {
+            if (skipReason == null) {
+              throw StateError(
+                &#39;SystemC returned without passing or reporting a skip.&#39;,
+              );
+            }
+            results[backend] = SimCompareBackendResult._(
+              backend,
+              SimCompareBackendStatus.skipped,
+              skipReason,
+            );
+            continue;
+          }
+      }
+      results[backend] = SimCompareBackendResult._(
+        backend,
+        SimCompareBackendStatus.passed,
+      );
+    } on Object catch (error) {
+      results[backend] = SimCompareBackendResult._(
+        backend,
+        SimCompareBackendStatus.failed,
+        error.toString(),
+      );
+    }
+  }
+
+  for (final result in results.values.where(
+    (result) =&gt;
+        result.status == SimCompareBackendStatus.skipped ||
+        result.status == SimCompareBackendStatus.excluded,
+  )) {
+    printOnFailure(
+      &#39;SimCompare ${result.backend.name} ${result.status.name}: &#39;
+      &#39;${result.reason}&#39;,
+    );
+  }
+
+  final failures = results.values
+      .where((result) =&gt; result.status == SimCompareBackendStatus.failed)
+      .toList();
+  if (failures.isNotEmpty) {
+    fail(
+      &#39;Vector comparison failed for ${module.definitionName}:\n&#39;
+      &#39;${failures.map(
+            (result) =&gt; &#39;[${result.backend.name}] ${result.reason}&#39;,
+          ).join(&#39;\n&#39;)}&#39;,
+    );
+  }
+
+  return SimCompareReport._(results);
+}</code></pre>
+</section>
+
+
+  </div> <!-- /.main-content -->
+  <div id="dartdoc-sidebar-left" class="sidebar sidebar-offcanvas-left">
+    <!-- The search input and breadcrumbs below are only responsively visible at low resolutions. -->
+<header id="header-search-sidebar" class="hidden-l">
+  <form class="search-sidebar" role="search">
+    <input type="text" id="search-sidebar" autocomplete="off" disabled class="form-control typeahead" placeholder="Loading search...">
+  </form>
+</header>
+<ol class="breadcrumbs gt-separated dark hidden-l" id="sidebar-nav">
+    <li><a href="../../index.html">rohd</a></li>
+    <li><a href="../../rohd_test/">rohd_test</a></li>
+    <li><a href="../../rohd_test/SimCompare-class.html">SimCompare</a></li>
+    <li class="self-crumb">checkVectors static method</li>
+</ol>
+
+    <h5>SimCompare class</h5>
+    <div id="dartdoc-sidebar-left-content"></div>
+  </div><!--/.sidebar-offcanvas-->
+  <div id="dartdoc-sidebar-right" class="sidebar sidebar-offcanvas-right">
+</div><!--/.sidebar-offcanvas-->
+</main>
+<footer>
+  <span class="no-break">
+    rohd
+      0.7.7
+  </span>
+  
+</footer>
+
+
+<script src="../../static-assets/highlight.pack.js?v1"></script>
+<script src="../../static-assets/docs.dart.js"></script>
+
+</body>
+</html>
+

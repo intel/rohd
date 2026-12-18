@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1, user-scalable=no">
+  <meta name="description" content="API docs for the checkVerilatorVector method from the SimCompare class, for the Dart programming language.">
+  <title>checkVerilatorVector method - SimCompare class - rohd_test library - Dart API</title>
+
+
+  
+  <link rel="preconnect" href="https://fonts.gstatic.com">
+  <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:ital,wght@0,300;0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" rel="stylesheet">
+  
+  <link rel="stylesheet" href="../../static-assets/github.css?v1">
+  <link rel="stylesheet" href="../../static-assets/styles.css?v1">
+  <link rel="icon" href="../../static-assets/favicon.png?v1">
+  
+</head>
+
+<body data-base-href="../../" data-using-base-href="false" class="light-theme">
+<div id="overlay-under-drawer"></div>
+<header id="title">
+  <span id="sidenav-left-toggle" class="material-symbols-outlined" role="button" tabindex="0">menu</span>
+  <ol class="breadcrumbs gt-separated dark hidden-xs">
+    <li><a href="../../index.html">rohd</a></li>
+    <li><a href="../../rohd_test/">rohd_test.dart</a></li>
+    <li><a href="../../rohd_test/SimCompare-class.html">SimCompare</a></li>
+    <li class="self-crumb">checkVerilatorVector static method</li>
+  </ol>
+  <div class="self-name">checkVerilatorVector</div>
+  <form class="search navbar-right" role="search">
+    <input type="text" id="search-box" autocomplete="off" disabled class="form-control typeahead" placeholder="Loading search...">
+  </form>
+  <button class="toggle" id="theme-button" title="Toggle between light and dark mode" aria-label="Light and dark mode toggle">
+    <span id="dark-theme-button" class="material-symbols-outlined" aria-hidden="true">
+      dark_mode
+    </span>
+    <span id="light-theme-button" class="material-symbols-outlined" aria-hidden="true">
+      light_mode
+    </span>
+  </button>
+</header>
+<main>
+<div
+    id="dartdoc-main-content"
+    class="main-content"
+    data-above-sidebar="rohd_test&#47;SimCompare-class-sidebar.html"
+    data-below-sidebar="">
+    <div>
+<h1><span class="kind-method">checkVerilatorVector</span> static method 
+</h1></div>
+
+    <section class="multi-line-signature">
+      
+<span class="returntype"><a href="https://api.flutter.dev/flutter/dart-core/bool-class.html">bool</a></span>
+<span class="name ">checkVerilatorVector</span>(<wbr><ol class="parameter-list"> <li><span class="parameter" id="checkVerilatorVector-param-module"><span class="type-annotation"><a href="../../rohd/Module-class.html">Module</a></span> <span class="parameter-name">module</span>, </span></li>
+<li><span class="parameter" id="checkVerilatorVector-param-vectors"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/List-class.html">List</a><span class="signature">&lt;<wbr><span class="type-parameter"><a href="../../rohd_test/Vector-class.html">Vector</a></span>&gt;</span></span> <span class="parameter-name">vectors</span>, {</span></li>
+<li><span class="parameter" id="checkVerilatorVector-param-moduleName"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a>?</span> <span class="parameter-name">moduleName</span>, </span></li>
+<li><span class="parameter" id="checkVerilatorVector-param-requireTool"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/bool-class.html">bool</a>?</span> <span class="parameter-name">requireTool</span>, </span></li>
+<li><span class="parameter" id="checkVerilatorVector-param-onSkip"><span class="type-annotation">void</span> <span class="parameter-name">onSkip</span>(<ol class="parameter-list single-line"> <li><span class="parameter" id="param-"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a></span></span></li>
+</ol>) = <span class="default-value">markOptionalToolTestSkipped</span>, </span></li>
+<li><span class="parameter" id="checkVerilatorVector-param-verilatorExecutable"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a></span> <span class="parameter-name">verilatorExecutable</span> = <span class="default-value">&#39;verilator&#39;</span>, </span></li>
+<li><span class="parameter" id="checkVerilatorVector-param-verilatorExtraArgs"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/List-class.html">List</a><span class="signature">&lt;<wbr><span class="type-parameter"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a></span>&gt;</span></span> <span class="parameter-name">verilatorExtraArgs</span> = <span class="default-value">const []</span>, </span></li>
+<li><span class="parameter" id="checkVerilatorVector-param-dontDeleteTmpFiles"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/bool-class.html">bool</a></span> <span class="parameter-name">dontDeleteTmpFiles</span> = <span class="default-value">false</span>, </span></li>
+<li><span class="parameter" id="checkVerilatorVector-param-dumpWaves"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/bool-class.html">bool</a></span> <span class="parameter-name">dumpWaves</span> = <span class="default-value">false</span>, </span></li>
+<li><span class="parameter" id="checkVerilatorVector-param-buildOnly"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/bool-class.html">bool</a></span> <span class="parameter-name">buildOnly</span> = <span class="default-value">false</span>, </span></li>
+<li><span class="parameter" id="checkVerilatorVector-param-synthesizerConfiguration"><span class="type-annotation"><a href="../../rohd/SystemVerilogSynthesizerConfiguration-class.html">SystemVerilogSynthesizerConfiguration</a></span> <span class="parameter-name">synthesizerConfiguration</span> = <span class="default-value">const SystemVerilogSynthesizerConfiguration()</span>, </span></li>
+</ol>})
+
+      
+
+    </section>
+    
+<section class="desc markdown">
+  <p>Checks <code>vectors</code> using Verilator, building and running a timed testbench.</p>
+<p>With <code>buildOnly</code>, only performs front-end compilation and elaboration:
+no C++ compiler is needed and no simulation is run. If <code>vectors</code> is empty
+in this mode, checks the design without a testbench.</p>
+<p>Simulation requires Verilator with timing support, a C++ compiler, and
+Make. Input and expected output values containing X or Z are rejected
+because Verilator does not provide four-state simulation. Use ROHD or
+Icarus for four-state checks; <code>buildOnly</code> permits four-state vectors.</p>
+<p><code>dumpWaves</code> enables VCD tracing in the temporary directory. Set
+<code>dontDeleteTmpFiles</code> to retain the generated source, binary, and waves.
+<code>moduleName</code> overrides the DUT definition name. <code>verilatorExtraArgs</code> and
+<code>synthesizerConfiguration</code> control compilation and synthesis respectively.</p>
+<p>Returns true on success, or false when the test is explicitly skipped.
+Web tests always skip. If <code>verilatorExecutable</code> is absent, skips unless
+<code>requireTool</code> is true (defaulting to <code>ROHD_REQUIRE_VERILATOR=1</code>).
+<code>onSkip</code> reports the reason, marking the current test skipped by default.
+Execution, compilation, and simulation failures always fail the test.
+Warnings are visible but nonfatal by default.</p>
+</section>
+
+
+    
+<section class="summary source-code" id="source">
+  <h2><span>Implementation</span></h2>
+  <pre class="language-dart"><code class="language-dart">static bool checkVerilatorVector(
+  Module module,
+  List&lt;Vector&gt; vectors, {
+  String? moduleName,
+  bool? requireTool,
+  void Function(String) onSkip = markOptionalToolTestSkipped,
+  String verilatorExecutable = &#39;verilator&#39;,
+  List&lt;String&gt; verilatorExtraArgs = const [],
+  bool dontDeleteTmpFiles = false,
+  bool dumpWaves = false,
+  bool buildOnly = false,
+  SystemVerilogSynthesizerConfiguration synthesizerConfiguration =
+      const SystemVerilogSynthesizerConfiguration(),
+}) {
+  if (kIsWeb) {
+    onSkip(&#39;Verilator checks require the Dart VM.&#39;);
+    return false;
+  }
+
+  if (!buildOnly) {
+    for (final vector in vectors) {
+      for (final values in [
+        vector.inputValues,
+        vector.expectedOutputValues
+      ]) {
+        for (final entry in values.entries) {
+          final signal = identical(values, vector.inputValues)
+              ? module.tryInOut(entry.key) ?? module.input(entry.key)
+              : module.tryInOut(entry.key) ?? module.output(entry.key);
+          if (!LogicValue.of(entry.value, width: signal.width).isValid) {
+            throw ArgumentError(&#39;Verilator simulation requires two-state &#39;
+                &#39;vectors; ${entry.key} contains X or Z in $vector.&#39;);
+          }
+        }
+      }
+    }
+  }
+
+  final required =
+      requireTool ?? Platform.environment[&#39;ROHD_REQUIRE_VERILATOR&#39;] == &#39;1&#39;;
+  ProcessResult version;
+  try {
+    version = Process.runSync(verilatorExecutable, [&#39;--version&#39;]);
+  } on ProcessException catch (error) {
+    if (error.errorCode != 2 &amp;&amp;
+        !(Platform.isWindows &amp;&amp; error.errorCode == 3)) {
+      rethrow;
+    }
+    if (executableExists(verilatorExecutable)) {
+      rethrow;
+    }
+    final message = &#39;Verilator executable &quot;$verilatorExecutable&quot; not found. &#39;
+        &#39;Install Verilator to run SystemVerilog checks.&#39;;
+    if (required) {
+      fail(message);
+    }
+    onSkip(message);
+    return false;
+  }
+  expect(version.exitCode, 0,
+      reason: &#39;Could not run $verilatorExecutable --version:\n&#39;
+          &#39;${version.stdout}\n${version.stderr}&#39;);
+
+  final generatedVerilog = module.dumpSystemVerilog(
+    configuration: synthesizerConfiguration,
+  );
+  final withTestbench = !buildOnly || vectors.isNotEmpty;
+  const completionMarker = &#39;ROHD_VERILATOR_VECTORS_PASSED&#39;;
+  final topModuleName = moduleName ?? module.definitionName;
+  final testbenchName = Uniquifier(reservedNames: {
+    topModuleName,
+    ...module.subModules.map((child) =&gt; child.definitionName),
+  }).getUniqueName(initialName: &#39;rohd_verilator_tb&#39;);
+  var verilog = generatedVerilog;
+  if (withTestbench) {
+    final contents = _vectorTestbenchContents(module, vectors,
+        moduleName: moduleName, usePackedInputDrivers: true);
+    verilog = [
+      generatedVerilog,
+      &#39;module $testbenchName;&#39;,
+      contents.declarations,
+      contents.instance,
+      &#39;initial begin&#39;,
+      if (dumpWaves) ...[
+        r&#39;$dumpfile(&quot;waves.vcd&quot;);&#39;,
+        r&#39;$dumpvars(0,dut);&#39;,
+      ],
+      &#39;#1&#39;,
+      contents.stimulus,
+      &#39;\$display(&quot;$completionMarker&quot;);&#39;,
+      r&#39;$finish;&#39;,
+      &#39;end&#39;,
+      &#39;endmodule&#39;,
+    ].join(&#39;\n&#39;);
+  }
+  final directory = (Directory(&#39;tmp_test&#39;)..createSync(recursive: true))
+      .createTempSync(&#39;verilator_&#39;)
+      .absolute;
+  try {
+    final source = File(&#39;${directory.path}&#47;$topModuleName.sv&#39;)
+      ..writeAsStringSync(verilog);
+    final arguments = [
+      if (buildOnly) &#39;--lint-only&#39; else &#39;--binary&#39;,
+      if (withTestbench) &#39;--timing&#39;,
+      if (!buildOnly) ...[
+        &#39;--assert&#39;,
+        &#39;-j&#39;,
+        &#39;1&#39;,
+        &#39;-o&#39;,
+        &#39;rohd_sim&#39;,
+      ],
+      if (dumpWaves) &#39;--trace&#39;,
+      &#39;-Wno-fatal&#39;,
+      &#39;--top-module&#39;,
+      if (withTestbench) testbenchName else topModuleName,
+      &#39;--Mdir&#39;,
+      &#39;${directory.path}&#47;obj_dir&#39;,
+      ...verilatorExtraArgs,
+      source.path,
+    ];
+    final result = Process.runSync(verilatorExecutable, arguments);
+    final diagnostics = &#39;${result.stdout}\n${result.stderr}&#39;.trim();
+    expect(result.exitCode, 0,
+        reason: &#39;Verilator compilation failed.\n&#39;
+            &#39;Command: $verilatorExecutable ${arguments.join(&#39; &#39;)}\n&#39;
+            &#39;$diagnostics&#39;);
+    final warnings = result.stderr.toString().trim();
+    if (warnings.isNotEmpty) {
+      print(warnings);
+    }
+    if (!buildOnly) {
+      final executable = &#39;${directory.path}&#47;obj_dir&#47;rohd_sim&#39;;
+      final simulation = Process.runSync(executable, const [],
+          workingDirectory: directory.path);
+      final output = &#39;${simulation.stdout}\n${simulation.stderr}&#39;.trim();
+      expect(simulation.exitCode, 0,
+          reason: &#39;Verilator simulation failed.\n&#39;
+              &#39;Command: $executable\n$output&#39;);
+      expect(simulation.stdout.toString(), contains(completionMarker),
+          reason: &#39;Verilator simulation exited before completing the vectors.&#39;
+              &#39;\nCommand: $executable\n$output&#39;);
+    }
+    return true;
+  } finally {
+    if (dontDeleteTmpFiles) {
+      print(&#39;Verilator files retained in ${directory.path}&#39;);
+    } else {
+      directory.deleteSync(recursive: true);
+    }
+  }
+}</code></pre>
+</section>
+
+
+  </div> <!-- /.main-content -->
+  <div id="dartdoc-sidebar-left" class="sidebar sidebar-offcanvas-left">
+    <!-- The search input and breadcrumbs below are only responsively visible at low resolutions. -->
+<header id="header-search-sidebar" class="hidden-l">
+  <form class="search-sidebar" role="search">
+    <input type="text" id="search-sidebar" autocomplete="off" disabled class="form-control typeahead" placeholder="Loading search...">
+  </form>
+</header>
+<ol class="breadcrumbs gt-separated dark hidden-l" id="sidebar-nav">
+    <li><a href="../../index.html">rohd</a></li>
+    <li><a href="../../rohd_test/">rohd_test</a></li>
+    <li><a href="../../rohd_test/SimCompare-class.html">SimCompare</a></li>
+    <li class="self-crumb">checkVerilatorVector static method</li>
+</ol>
+
+    <h5>SimCompare class</h5>
+    <div id="dartdoc-sidebar-left-content"></div>
+  </div><!--/.sidebar-offcanvas-->
+  <div id="dartdoc-sidebar-right" class="sidebar sidebar-offcanvas-right">
+</div><!--/.sidebar-offcanvas-->
+</main>
+<footer>
+  <span class="no-break">
+    rohd
+      0.7.7
+  </span>
+  
+</footer>
+
+
+<script src="../../static-assets/highlight.pack.js?v1"></script>
+<script src="../../static-assets/docs.dart.js"></script>
+
+</body>
+</html>
+

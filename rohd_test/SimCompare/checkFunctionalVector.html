@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1, user-scalable=no">
+  <meta name="description" content="API docs for the checkFunctionalVector method from the SimCompare class, for the Dart programming language.">
+  <title>checkFunctionalVector method - SimCompare class - rohd_test library - Dart API</title>
+
+
+  
+  <link rel="preconnect" href="https://fonts.gstatic.com">
+  <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:ital,wght@0,300;0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" rel="stylesheet">
+  
+  <link rel="stylesheet" href="../../static-assets/github.css?v1">
+  <link rel="stylesheet" href="../../static-assets/styles.css?v1">
+  <link rel="icon" href="../../static-assets/favicon.png?v1">
+  
+</head>
+
+<body data-base-href="../../" data-using-base-href="false" class="light-theme">
+<div id="overlay-under-drawer"></div>
+<header id="title">
+  <span id="sidenav-left-toggle" class="material-symbols-outlined" role="button" tabindex="0">menu</span>
+  <ol class="breadcrumbs gt-separated dark hidden-xs">
+    <li><a href="../../index.html">rohd</a></li>
+    <li><a href="../../rohd_test/">rohd_test.dart</a></li>
+    <li><a href="../../rohd_test/SimCompare-class.html">SimCompare</a></li>
+    <li class="self-crumb">checkFunctionalVector static method</li>
+  </ol>
+  <div class="self-name">checkFunctionalVector</div>
+  <form class="search navbar-right" role="search">
+    <input type="text" id="search-box" autocomplete="off" disabled class="form-control typeahead" placeholder="Loading search...">
+  </form>
+  <button class="toggle" id="theme-button" title="Toggle between light and dark mode" aria-label="Light and dark mode toggle">
+    <span id="dark-theme-button" class="material-symbols-outlined" aria-hidden="true">
+      dark_mode
+    </span>
+    <span id="light-theme-button" class="material-symbols-outlined" aria-hidden="true">
+      light_mode
+    </span>
+  </button>
+</header>
+<main>
+<div
+    id="dartdoc-main-content"
+    class="main-content"
+    data-above-sidebar="rohd_test&#47;SimCompare-class-sidebar.html"
+    data-below-sidebar="">
+    <div>
+<h1><span class="kind-method">checkFunctionalVector</span> static method 
+</h1></div>
+
+    <section class="multi-line-signature">
+      
+<span class="returntype"><a href="https://api.flutter.dev/flutter/dart-async/Future-class.html">Future</a><span class="signature">&lt;<wbr><span class="type-parameter">void</span>&gt;</span></span>
+<span class="name ">checkFunctionalVector</span>(<wbr><ol class="parameter-list"> <li><span class="parameter" id="checkFunctionalVector-param-module"><span class="type-annotation"><a href="../../rohd/Module-class.html">Module</a></span> <span class="parameter-name">module</span>, </span></li>
+<li><span class="parameter" id="checkFunctionalVector-param-vectors"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/List-class.html">List</a><span class="signature">&lt;<wbr><span class="type-parameter"><a href="../../rohd_test/Vector-class.html">Vector</a></span>&gt;</span></span> <span class="parameter-name">vectors</span>, {</span></li>
+<li><span class="parameter" id="checkFunctionalVector-param-enableChecking"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/bool-class.html">bool</a></span> <span class="parameter-name">enableChecking</span> = <span class="default-value">true</span>, </span></li>
+</ol>})
+
+      
+
+    </section>
+    
+<section class="desc markdown">
+  <p>Runs a ROHD simulation where each of the <code>vectors</code> is executed per
+clock cycle sequentially.</p>
+<p>If <code>enableChecking</code> is set to false, then it will drive the simulation
+but not check that the outputs match.</p>
+</section>
+
+
+    
+<section class="summary source-code" id="source">
+  <h2><span>Implementation</span></h2>
+  <pre class="language-dart"><code class="language-dart">static Future&lt;void&gt; checkFunctionalVector(Module module, List&lt;Vector&gt; vectors,
+    {bool enableChecking = true}) async {
+  var timestamp = 1;
+
+  final ioInputDrivers = &lt;String, Logic&gt;{};
+  Logic getIoInputDriver(String signalName) {
+    if (ioInputDrivers.containsKey(signalName)) {
+      return ioInputDrivers[signalName]!;
+    }
+
+    final signal = module.inOutSource(signalName);
+    final driver = Logic(name: &#39;driver_of_$signalName&#39;, width: signal.width);
+    signal &lt;= driver;
+    ioInputDrivers[signalName] = driver;
+    return driver;
+  }
+
+  for (final vector in vectors) {
+    Simulator.registerAction(timestamp, () {
+      for (final signalName in vector.inputValues.keys) {
+        final value = vector.inputValues[signalName];
+        (module.tryInput(signalName) ?? getIoInputDriver(signalName))
+            .put(value);
+      }
+
+      if (enableChecking) {
+        unawaited(Simulator.postTick.first.then((value) {
+          for (final signalName in vector.expectedOutputValues.keys) {
+            final value = vector.expectedOutputValues[signalName];
+            final o =
+                module.tryOutput(signalName) ?? module.inOut(signalName);
+
+            final errorReason =
+                &#39;For vector #${vectors.indexOf(vector)} $vector,&#39;
+                &#39; expected $o to be $value, but it was ${o.value}.&#39;;
+            if (value is int) {
+              expect(o.value.isValid, isTrue, reason: errorReason);
+              expect(o.value.toBigInt(),
+                  equals(BigInt.from(value).toUnsigned(o.width)),
+                  reason: errorReason);
+            } else if (value is BigInt) {
+              expect(o.value.isValid, isTrue, reason: errorReason);
+              expect(o.value.toBigInt(), equals(value), reason: errorReason);
+            } else if (value is LogicValue) {
+              if (o.width &gt; 1 &amp;&amp;
+                  (value == LogicValue.x || value == LogicValue.z)) {
+                for (final oBit in o.value.toList()) {
+                  expect(oBit, equals(value), reason: errorReason);
+                }
+              } else {
+                expect(o.value, equals(value), reason: errorReason);
+              }
+            } else if (value is String) {
+              expect(o.value, LogicValue.of(value, width: o.width),
+                  reason: errorReason);
+            } else {
+              throw NonSupportedTypeException(value);
+            }
+          }
+        }).catchError(
+          test: (error) =&gt; error is Exception,
+          (Object err, StackTrace stackTrace) {
+            Simulator.throwException(err as Exception, stackTrace);
+          },
+        ));
+      }
+    });
+    timestamp += Vector._period;
+  }
+  Simulator.registerAction(timestamp + Vector._period,
+      () {}); &#47;&#47; just so it does one more thing at the end
+  Simulator.setMaxSimTime(timestamp + 2 * Vector._period);
+  await Simulator.run();
+}</code></pre>
+</section>
+
+
+  </div> <!-- /.main-content -->
+  <div id="dartdoc-sidebar-left" class="sidebar sidebar-offcanvas-left">
+    <!-- The search input and breadcrumbs below are only responsively visible at low resolutions. -->
+<header id="header-search-sidebar" class="hidden-l">
+  <form class="search-sidebar" role="search">
+    <input type="text" id="search-sidebar" autocomplete="off" disabled class="form-control typeahead" placeholder="Loading search...">
+  </form>
+</header>
+<ol class="breadcrumbs gt-separated dark hidden-l" id="sidebar-nav">
+    <li><a href="../../index.html">rohd</a></li>
+    <li><a href="../../rohd_test/">rohd_test</a></li>
+    <li><a href="../../rohd_test/SimCompare-class.html">SimCompare</a></li>
+    <li class="self-crumb">checkFunctionalVector static method</li>
+</ol>
+
+    <h5>SimCompare class</h5>
+    <div id="dartdoc-sidebar-left-content"></div>
+  </div><!--/.sidebar-offcanvas-->
+  <div id="dartdoc-sidebar-right" class="sidebar sidebar-offcanvas-right">
+</div><!--/.sidebar-offcanvas-->
+</main>
+<footer>
+  <span class="no-break">
+    rohd
+      0.7.7
+  </span>
+  
+</footer>
+
+
+<script src="../../static-assets/highlight.pack.js?v1"></script>
+<script src="../../static-assets/docs.dart.js"></script>
+
+</body>
+</html>
+
