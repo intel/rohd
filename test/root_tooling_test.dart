@@ -29,39 +29,53 @@ void main() {
       return 0;
     }
 
-    expect(await runTests([], run: run), 0);
-    expect(calls.map((call) => call.$1), [
-      ['test', '--preset', 'no-ffi'],
-      ['test', 'test/systemc_ffi_cosim_test.dart'],
-      ['test', '--platform', 'node', '--preset', 'no-ffi'],
-    ]);
-    expect(calls.map((call) => call.$2), [
-      <String, String>{},
-      <String, String>{},
-      {'NODE_OPTIONS': '--max-old-space-size=8192'},
-    ]);
-    calls.clear();
-    expect(await runTests(['vm'], run: run), 0);
-    expect(calls, hasLength(2));
-    calls.clear();
-    expect(await runTests(['node'], run: run), 0);
-    expect(calls, hasLength(1));
-    calls.clear();
-    final errors = <String>[];
-    expect(await runTests(['unknown'], run: run, onError: errors.add), 2);
-    expect(calls, isEmpty);
-    expect(errors.single, contains('Usage:'));
+    final vmCalls = [
+      (['test', '--preset', 'no-ffi'], <String, String>{}),
+      (['test', 'test/systemc_ffi_cosim_test.dart'], <String, String>{}),
+    ];
+    final nodeCalls = [
+      (
+        ['test', '--platform', 'node', '--preset', 'no-ffi'],
+        {'NODE_OPTIONS': '--max-old-space-size=8192'},
+      ),
+    ];
+    final allCalls = [...vmCalls, ...nodeCalls];
+    for (final (args, expected) in [
+      (<String>[], allCalls),
+      ([''], allCalls),
+      (['all'], allCalls),
+      (['vm'], vmCalls),
+      (['node'], nodeCalls),
+    ]) {
+      calls.clear();
+      expect(await runTests(args, run: run), 0);
+      expect(calls.map((call) => call.$1), expected.map((call) => call.$1));
+      expect(calls.map((call) => call.$2), expected.map((call) => call.$2));
+    }
+
+    for (final args in [
+      ['unknown'],
+      ['vm', 'node'],
+    ]) {
+      calls.clear();
+      final errors = <String>[];
+      expect(await runTests(args, run: run, onError: errors.add), 2);
+      expect(calls, isEmpty);
+      expect(errors.single, contains('Usage:'));
+    }
   });
 
   test('test runner stops at the first failed command', () async {
-    var calls = 0;
-    expect(
-        await runTests([], run: (_, __) async {
-          calls++;
-          return 42;
-        }),
-        42);
-    expect(calls, 1);
+    for (final (failedCall, status) in [(1, 71), (2, 73), (3, 72)]) {
+      var calls = 0;
+      expect(
+          await runTests([], run: (_, __) async {
+            calls++;
+            return calls == failedCall ? status : 0;
+          }),
+          status);
+      expect(calls, failedCall);
+    }
   });
 
   test('temporary file check allows only the cached PCH', () async {
@@ -83,6 +97,15 @@ void main() {
     await File.fromUri(root.uri.resolve('leftover.vcd')).writeAsString('');
     expect(check(), isFalse);
     expect(errors.removeLast(), contains('VCD files'));
+  });
+
+  test('temporary file check rejects a file named tmp_test', () async {
+    final root = await Directory.systemTemp.createTemp('rohd_tooling_');
+    addTearDown(() => root.delete(recursive: true));
+    await File.fromUri(root.uri.resolve('tmp_test')).create();
+    final errors = <String>[];
+    expect(checkTemporaryTestFiles(root, onError: errors.add), isFalse);
+    expect(errors.single, contains('is not a directory'));
   });
 
   test('executable discovery handles explicit paths and missing commands', () {

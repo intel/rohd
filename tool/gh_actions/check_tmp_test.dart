@@ -23,7 +23,8 @@ bool checkTemporaryTestFiles(
       (String message) {
         stdout.writeln(message);
       };
-  final temporary = Directory.fromUri(root.uri.resolve('tmp_test/'));
+  // A trailing slash can hide files or cause the OS to follow a symlink.
+  final temporary = Directory.fromUri(root.uri.resolve('tmp_test'));
   final type = FileSystemEntity.typeSync(temporary.path, followLinks: false);
   if (type != FileSystemEntityType.notFound &&
       type != FileSystemEntityType.directory) {

@@ -19,12 +19,21 @@ The root runners work on Windows, Linux, and macOS without Bash or Make:
 ```shell
 dart tool/run_tests.dart vm
 dart tool/run_tests.dart node
+dart tool/gh_actions/check_tmp_test.dart
 dart tool/run_checks.dart --skip-tests
 ```
 
 The VM tests do not require Node.js or external HDL simulators. Node tests
 require Node.js; omitting the test runner's argument runs both platforms.
 Missing optional backends reduce simulator coverage locally; CI requires them.
+
+On Unix, [run_tests.sh](./gh_actions/run_tests.sh) and
+[check_tmp_test.sh](./gh_actions/check_tmp_test.sh) delegate to the same Dart
+helpers without changing the working directory. The artifact check allows
+`tmp_test` to be absent or a directory containing only the optional `pch`
+cache. It rejects symlinks at `tmp_test` and root-level `*.vcd` entries.
+The separate [run_checks.sh](./run_checks.sh) still handles workspace
+preparation, simulator prerequisites, and SystemC cleanup for Unix checks.
 
 `run_checks.dart` assumes the full Flutter setup whenever the root
 `pubspec_overrides.yaml` exists, including for a Dart-only workspace list.

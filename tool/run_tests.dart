@@ -9,14 +9,14 @@
 
 import 'dart:io';
 
-/// Runs the same platform-specific test commands as the CI shell runner.
+/// Runs the root test commands for the selected platform.
 Future<int> runTests(
   List<String> args, {
   required Future<int> Function(List<String>, Map<String, String>) run,
   void Function(String)? onError,
 }) async {
-  if (args.length > 1 ||
-      (args.isNotEmpty && !['all', 'vm', 'node'].contains(args.single))) {
+  final platform = args.isEmpty || args.first.isEmpty ? 'all' : args.first;
+  if (args.length > 1 || !['all', 'vm', 'node'].contains(platform)) {
     const message = 'Usage: dart tool/run_tests.dart [all|vm|node]';
     if (onError == null) {
       stderr.writeln(message);
@@ -25,7 +25,6 @@ Future<int> runTests(
     }
     return 2;
   }
-  final platform = args.isEmpty ? 'all' : args.single;
   if (platform != 'node') {
     for (final arguments in [
       ['test', '--preset', 'no-ffi'],
