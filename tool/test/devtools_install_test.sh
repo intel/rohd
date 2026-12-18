@@ -51,11 +51,7 @@ for target in "$PACKAGE_ROOT" "$EXTENSION_DIR" "$STANDALONE_EXTENSION_DIR"; do
     cat "$FIXTURE/output"
     exit 1
   fi
-  if [[ "$target" == "$STANDALONE_EXTENSION_DIR" ]]; then
-    grep -F 'DevTools loader found extension "rohd_live_debugger" at ' "$FIXTURE/output"
-  else
-    grep -F "DevTools loader found extension \"rohd_live_debugger\" at $EXTENSION_DIR/build" "$FIXTURE/output"
-  fi
+  grep -F 'DevTools loader found extension "rohd_live_debugger" at ' "$FIXTURE/output"
 done
 
 echo '3 DevTools artifact-discovery checks passed against temporary packages.'
@@ -74,76 +70,26 @@ printf '{"version":"0.1.0"}\n' > "$EXTENSION_DIR/build/version.json"
 mkdir -p "$FIXTURE/rohd/extension/devtools/build"
 printf 'name: rohd\nenvironment:\n  sdk: ^3.6.0\n' > "$FIXTURE/rohd/pubspec.yaml"
 touch "$FIXTURE/rohd/extension/devtools/build/index.html"
-(
-  cd "$REPO_ROOT/rohd_devtools_extension"
-  dart run tool/test_devtools_install.dart --expect-absent "$FIXTURE/rohd"
-)
+bash "$REPO_ROOT/tool/gh_actions/devtool/test_devtools_install.sh" \
+  "$FIXTURE/rohd" --expect-absent
 
-# Exercise the installer redirect without rebuilding dependencies or using
-# the network.
 readonly BUILD_REPO="$FIXTURE/build repo"
-mkdir -p "$BUILD_REPO/tool/gh_actions/devtool" \
-  "$BUILD_REPO/rohd_devtools_extension/web/dart_wellen" \
-  "$BUILD_REPO/packages/rohd_live_debugger/extension/devtools" "$FIXTURE/bin"
+mkdir -p "$BUILD_REPO/tool/gh_actions/devtool" "$FIXTURE/bin"
 cp "$REPO_ROOT/tool/gh_actions/devtool/install_devtools.sh" \
   "$BUILD_REPO/tool/gh_actions/devtool/"
-printf '#!/bin/bash\nexit 0\n' > \
-  "$BUILD_REPO/tool/gh_actions/write_local_package_overrides.sh"
-cat > "$FIXTURE/bin/flutter" <<'EOF'
+export COMMAND_LOG="$FIXTURE/commands"
+cat > "$FIXTURE/bin/dart" <<'EOF'
 #!/bin/bash
 set -euo pipefail
-if [[ "$1" == build ]]; then
-  mkdir -p build/web/canvaskit
-  if [[ "${TEST_MISSING_HEAD:-0}" == 1 ]]; then
-    printf '<html><body></body></html>\n' > build/web/index.html
-  else
-    printf '<html><head><script src="original.js"></script></head><body></body></html>\n' > build/web/index.html
-  fi
-  rm -f build/web/main.dart.wasm
-  touch build/web/main.dart.js build/web/canvaskit/canvaskit.js build/web/canvaskit/canvaskit.wasm
-  for arg in "$@"; do
-    if [[ "$arg" == --wasm && "${TEST_MISSING_WASM:-0}" != 1 ]]; then
-      touch build/web/main.dart.wasm
-    fi
-  done
-fi
+printf '%s\n' "${DEVTOOLS_EXTENSION_WASM:-0}" "$@" > "$COMMAND_LOG"
+exit "${TEST_STATUS:-0}"
 EOF
-printf '#!/bin/bash\nexit 0\n' > "$FIXTURE/bin/dart"
-printf '#!/bin/bash\nexit 0\n' > "$FIXTURE/bin/make"
-chmod +x "$FIXTURE/bin/flutter" "$FIXTURE/bin/dart" "$FIXTURE/bin/make"
-touch "$BUILD_REPO/rohd_devtools_extension/web/dart_wellen/wellen_bridge.js" \
-  "$BUILD_REPO/rohd_devtools_extension/web/dart_wellen/wellen_bridge_bg.wasm"
-(
-  cd "$BUILD_REPO"
-  PATH="$FIXTURE/bin:$PATH" bash tool/gh_actions/devtool/install_devtools.sh
-)
-grep -Fq '<head><script>if(window.parent===window){window.location.replace("https://intel.github.io/rohd/rohd-live-debugger/")}</script><script src="original.js">' \
-  "$BUILD_REPO/packages/rohd_live_debugger/extension/devtools/build/index.html"
-cmp "$REPO_ROOT/packages/rohd_live_debugger/extension/devtools/config.yaml" \
-  "$BUILD_REPO/packages/rohd_live_debugger/extension/devtools/config.yaml"
-[[ "$(awk '/^version: / {print $2}' "$REPO_ROOT/packages/rohd_live_debugger/extension/devtools/config.yaml")" == \
-  "$(awk '/^version: / {split($2, version, /[+]/); print version[1]}' "$REPO_ROOT/rohd_devtools_extension/pubspec.yaml")" ]]
-echo 'Standalone debugger redirect points to the hosted application.'
-
-(
-  cd "$BUILD_REPO"
-  DEVTOOLS_EXTENSION_WASM=1 PATH="$FIXTURE/bin:$PATH" \
-    bash tool/gh_actions/devtool/install_devtools.sh
-)
-test -f "$BUILD_REPO/packages/rohd_live_debugger/extension/devtools/build/main.dart.wasm"
-test -f "$BUILD_REPO/packages/rohd_live_debugger/extension/devtools/build/main.dart.js"
-if (cd "$BUILD_REPO" && DEVTOOLS_EXTENSION_WASM=1 TEST_MISSING_WASM=1 \
-  PATH="$FIXTURE/bin:$PATH" bash tool/gh_actions/devtool/install_devtools.sh \
-  > "$FIXTURE/output" 2>&1); then
-  echo 'A WASM build without main.dart.wasm unexpectedly passed installation.' >&2
-  exit 1
-fi
-grep -Fq 'Expected web artifact was not generated: build/web/main.dart.wasm' "$FIXTURE/output"
-
-if (cd "$BUILD_REPO" && TEST_MISSING_HEAD=1 PATH="$FIXTURE/bin:$PATH" \
-  bash tool/gh_actions/devtool/install_devtools.sh > "$FIXTURE/output" 2>&1); then
-  echo 'An index without a head unexpectedly passed installation.' >&2
-  exit 1
-fi
-grep -Fq 'Expected <head> in ' "$FIXTURE/output"
-echo 'Missing head is reported as an error.'
+chmod +x "$FIXTURE/bin/dart"
+DEVTOOLS_EXTENSION_WASM=1 PATH="$FIXTURE/bin:$PATH" \
+  bash "$BUILD_REPO/tool/gh_actions/devtool/install_devtools.sh" '--base-href=/path with spaces/'
+[[ "$(cat "$COMMAND_LOG")" == $'1\n'"$BUILD_REPO/rohd_devtools_extension/tool/devtools_web.dart"$'\ndevtools-package\n--base-href=/path with spaces/' ]]
+status=0
+TEST_STATUS=71 PATH="$FIXTURE/bin:$PATH" \
+  bash "$BUILD_REPO/tool/gh_actions/devtool/install_devtools.sh" || status=$?
+[[ "$status" == 71 ]]
+echo 'Installer delegates arguments, environment, and failure status to Dart.'

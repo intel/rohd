@@ -123,11 +123,12 @@ class BusSubset extends Module with InlineSystemVerilog {
       original = addInput(_originalName, bus, width: bus.width);
       subset = addOutput(_subsetName, width: newWidth);
 
-      subset.setReceiverResolver(_resolveReceiver);
-      subset.setSubsetReceiverResolver(_resolveSubsetReceiver);
-      subset.makeUnassignable(
-        reason: 'A BusSubset view can only receive continuous assignments.',
-      );
+      subset
+        ..setReceiverResolver(_resolveReceiver)
+        ..setSubsetReceiverResolver(_resolveSubsetReceiver)
+        ..makeUnassignable(
+          reason: 'A BusSubset view can only receive continuous assignments.',
+        );
 
       _setup();
     }
@@ -306,10 +307,11 @@ class Concat extends Module with InlineSystemVerilog {
 
     out.setReceiverResolver(_resolveReceiver);
     if (!isNet) {
-      out.setSubsetReceiverResolver(_resolveSubsetReceiver);
-      out.makeUnassignable(
-        reason: 'A Concat view can only receive continuous assignments.',
-      );
+      out
+        ..setSubsetReceiverResolver(_resolveSubsetReceiver)
+        ..makeUnassignable(
+          reason: 'A Concat view can only receive continuous assignments.',
+        );
     }
   }
 

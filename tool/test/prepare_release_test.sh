@@ -6,8 +6,8 @@
 # prepare_release_test.sh
 # Test preparation defaults, optional test suites, versions, and package guards.
 # Uses disposable local Git repositories and stubbed check/publication commands.
-# Only the metadata helper runs on real Dart, using root package dependencies;
-# commits and artifact installation are confined to temporary test repositories.
+# Only the metadata and temporary-output helpers run on real Dart. Commits and
+# artifact installation are confined to temporary test repositories.
 #
 # Usage (after installing the root package's dependencies):
 #   bash tool/test/prepare_release_test.sh
@@ -33,6 +33,7 @@ if [[ -x "$(dirname "$REAL_DART")/cache/dart-sdk/bin/dart" ]]; then
   REAL_DART="$(dirname "$REAL_DART")/cache/dart-sdk/bin/dart"
 fi
 export METADATA_SCRIPT="$RELEASE/tool/release/prepare_release_metadata.dart"
+export TEMP_CHECK_SCRIPT="$RELEASE/tool/gh_actions/check_tmp_test.dart"
 
 mkdir -p "$FIXTURE/bin" "$UPSTREAM/tool/release" "$UPSTREAM/tool/gh_actions/devtool" \
   "$UPSTREAM/lib/src/utilities" "$UPSTREAM/packages/rohd_live_debugger/extension/devtools" \
@@ -45,6 +46,9 @@ printf '%s\n' \
   'if [[ "$#" -ge 2 && "$1" == run && "$2" == "$METADATA_SCRIPT" ]]; then' \
   '  shift' \
   '  exec "$REAL_DART" "--packages=$PACKAGE_CONFIG" "$@"' \
+  'fi' \
+  'if [[ "$#" -eq 1 && "$1" -ef "$TEMP_CHECK_SCRIPT" ]]; then' \
+  '  exec "$REAL_DART" "$@"' \
   'fi' \
   'printf "%s|%s|%s\n" "${0##*/}" "$PWD" "$*" >> "$SDK_LOG"' \
   'case "$*" in' \
@@ -64,7 +68,8 @@ cp "$REPO_ROOT/tool/release/prepare_release.sh" \
   "$REPO_ROOT/tool/release/check_release.sh" \
   "$REPO_ROOT/tool/release/prepare_release_metadata.dart" \
   "$UPSTREAM/tool/release/"
-cp "$REPO_ROOT/tool/gh_actions/check_tmp_test.sh" "$UPSTREAM/tool/gh_actions/"
+cp "$REPO_ROOT/tool/gh_actions/check_tmp_test.sh" \
+  "$REPO_ROOT/tool/gh_actions/check_tmp_test.dart" "$UPSTREAM/tool/gh_actions/"
 cat > "$UPSTREAM/tool/gh_actions/pana_source.sh" <<'EOF'
 #!/bin/bash
 set -euo pipefail
@@ -203,6 +208,12 @@ assert_unchanged
 [[ ! -s "$STAGE_LOG" ]]
 
 git -C "$RELEASE" merge --quiet --no-edit "$MAIN_COMMIT"
+touch "$RELEASE/tmp_test"
+run_case 1 'tmp_test" is not a directory' rohd
+assert_unchanged
+[[ ! -s "$STAGE_LOG" ]]
+rm "$RELEASE/tmp_test"
+
 run_case 1 'The DevTools artifact is stale.'
 assert_unchanged
 [[ ! -s "$STAGE_LOG" ]]

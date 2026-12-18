@@ -31,7 +31,13 @@ cat > "$FIXTURE/bin/make" <<'EOF'
 set -euo pipefail
 printf '%s|make %s\n' "$PWD" "$*" >> "$COMMAND_LOG"
 EOF
-chmod +x "$FIXTURE/bin/flutter" "$FIXTURE/bin/make"
+cat > "$FIXTURE/bin/dart" <<'EOF'
+#!/bin/bash
+set -euo pipefail
+printf '%s|dart %s\n' "$PWD" "$*" >> "$COMMAND_LOG"
+exit "${FAIL_DART:-0}"
+EOF
+chmod +x "$FIXTURE/bin/flutter" "$FIXTURE/bin/make" "$FIXTURE/bin/dart"
 
 passed=0
 run_case() {
@@ -55,11 +61,10 @@ for mode in web-debug web-release linux-debug linux-release macos-debug macos-re
   expected="$WORKSPACE|flutter pub get"
   case "$mode" in
     web-debug)
-      expected+=$'\n'"$EXTENSION|make web-run"
+      expected="$WORKSPACE|dart rohd_devtools_extension/tool/devtools_web.dart web-debug"
       ;;
     web-release)
-      expected+=$'\n'"$EXTENSION|make web/dart_wellen"
-      expected+=$'\n'"$EXTENSION|flutter run --release -d web-server --web-port=9099 --web-hostname=127.0.0.1 lib/main_standalone.dart"
+      expected="$WORKSPACE|dart rohd_devtools_extension/tool/devtools_web.dart js"
       ;;
     linux-debug)
       expected+=$'\n'"$EXTENSION|make assets/.staged"
@@ -87,15 +92,35 @@ run_case 2
 [[ ! -s "$COMMAND_LOG" ]]
 run_case 2 invalid-mode
 [[ ! -s "$COMMAND_LOG" ]]
-FAIL_PUB=71 run_case 71 web-debug
+FAIL_PUB=71 run_case 71 linux-debug
 [[ "$(cat "$COMMAND_LOG")" == "$WORKSPACE|flutter pub get" ]]
+FAIL_DART=72 run_case 72 web-debug
+[[ "$(cat "$COMMAND_LOG")" == "$WORKSPACE|dart rohd_devtools_extension/tool/devtools_web.dart web-debug" ]]
+
+mkdir -p "$EXTENSION/tool/gh_actions"
+cp "$REPO_ROOT/rohd_devtools_extension/tool/gh_actions/build_app.sh" "$EXTENSION/tool/gh_actions/"
+: > "$COMMAND_LOG"
+(cd "$FIXTURE" && PATH="$FIXTURE/bin:$PATH" \
+  bash "$EXTENSION/tool/gh_actions/build_app.sh" /rohd/rohd-live-debugger/)
+[[ "$(cat "$COMMAND_LOG")" == "$FIXTURE|dart $EXTENSION/tool/devtools_web.dart deploy-web --base-href=/rohd/rohd-live-debugger/" ]]
+passed=$((passed + 1))
+
+if [[ "${1:-}" == --runners-only ]]; then
+  echo "$passed runner forwarding checks passed (Make and native asset checks not requested)."
+  exit 0
+fi
 
 # Dry-run normal app targets, including their dependency preparation.
 for target in build/web/index.html web-run web-run-profile \
   build/linux/release build/extension/web/index.html macos-debug macos-release; do
   make -s -n -C "$REPO_ROOT/rohd_devtools_extension" \
     -W pubspec.yaml "$target" > "$FIXTURE/make-output"
-  grep -F "cd \"$REPO_ROOT\" && flutter pub get" "$FIXTURE/make-output" > /dev/null
+  case "$target" in
+    build/web/index.html|web-run|web-run-profile)
+      grep -F 'tool/devtools_web.dart' "$FIXTURE/make-output" > /dev/null
+      ;;
+    *) grep -F "cd \"$REPO_ROOT\" && flutter pub get" "$FIXTURE/make-output" > /dev/null ;;
+  esac
   if grep -Fx 'flutter pub get' "$FIXTURE/make-output"; then
     echo "Pub must run from the workspace root for $target" >&2
     exit 1

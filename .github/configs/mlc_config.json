@@ -1,6 +1,9 @@
 {
   "ignorePatterns": [
     {
+      "pattern": "^https?://127\\.0\\.0\\.1(?::[0-9]+)?(?:[/?#]|$)"
+    },
+    {
       "pattern": "^https://standards.ieee.org/ieee/1800/7743/$"
     },
     {
