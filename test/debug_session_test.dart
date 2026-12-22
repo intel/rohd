@@ -85,4 +85,36 @@ void main() {
     expect(NetlistService.current, same(originalNetlist));
     expect(TraceService.current, same(originalTrace));
   });
+
+  test('debug session validates lifecycle ownership and attachment', () async {
+    SourceTracer.activate();
+    expect(DebugSession.start, throwsStateError);
+    SourceTracer.clear();
+
+    expect(WaveformDataService.instance.startRecording(), isTrue);
+    expect(DebugSession.start, throwsStateError);
+    WaveformDataService.instance.clear();
+
+    final initialized = _DebugModule(Logic());
+    await initialized.build();
+    WaveformDataService.init(initialized);
+    expect(DebugSession.start, throwsStateError);
+    WaveformDataService.instance.clear();
+    await Simulator.reset();
+
+    final session = DebugSession.start();
+    expect(() => session.netlist, throwsStateError);
+    expect(() => session.trace, throwsStateError);
+    expect(() => session.attach(_DebugModule(Logic())),
+        throwsA(isA<ModuleNotBuiltException>()));
+
+    final module = _DebugModule(Logic());
+    await module.build();
+    session.attach(module);
+    expect(() => session.attach(module), throwsStateError);
+    session
+      ..close()
+      ..close();
+    expect(() => session.attach(module), throwsStateError);
+  });
 }

@@ -566,7 +566,7 @@ void main() {
           isA<PortTypeException>().having(
             (exception) => exception.message,
             'message',
-            contains('Cannot use `Const`'),
+            contains('must produce a driveable structure without nets'),
           ),
         ),
       );
@@ -727,13 +727,13 @@ void main() {
       expect(mod.build, throwsA(isA<PortRulesViolationException>()));
     });
 
-    test('duplicate hierarchy location is rejected', () async {
+    test('duplicate hierarchy location is rejected', () {
       final mod = DuplicateHierarchyModule();
 
       expect(mod.build, throwsA(isA<InvalidHierarchyException>()));
     });
 
-    test('module adoption fails if parent changes during tracing', () async {
+    test('module adoption fails if parent changes during tracing', () {
       final mod = StrangeParentTopModule();
 
       expect(

@@ -257,9 +257,9 @@ class NonContiguousSwizzleMod extends Module {
   NonContiguousSwizzleMod(Logic a) : super(name: 'non_contiguous_swizzle_mod') {
     a = addInput('a', a, width: a.width);
 
-    addOutput('collapsed', width: 3) <= [a[3], a[2], a[1]].swizzle();
-    addOutput('expanded', width: 2) <= [a[1], a[3]].swizzle();
-    addOutput('reordered', width: 3) <= [a[2], a[0], a[1]].swizzle();
+    addOutput('collapsed', width: 3) <= [a[3], a[2], a[1]].concat();
+    addOutput('expanded', width: 2) <= [a[1], a[3]].concat();
+    addOutput('reordered', width: 3) <= [a[2], a[0], a[1]].concat();
   }
 }
 
@@ -386,7 +386,7 @@ void main() {
     expect(() => BusSubset(bus, 4, 0), throwsA(isA<Exception>()));
     expect(() => BusSubset(bus, 0, 4), throwsA(isA<Exception>()));
     expect(() => BusSubset(bus, 0, 1).inlineVerilog({}), throwsA(anything));
-    expect(() => Swizzle([bus]).inlineVerilog({}), throwsA(anything));
+    expect(() => Concat([bus]).inlineVerilog({}), throwsA(anything));
   });
 
   test('swizzle SystemVerilog collapses only contiguous bit selects', () async {

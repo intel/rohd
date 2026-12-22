@@ -441,7 +441,7 @@ class Logic {
   Logic._({String? name, int width = 1, Naming? naming, _Wire? wire})
       : naming = Naming.chooseNaming(name, naming),
         name = Naming.chooseName(name, naming),
-  _wire = wire ?? _Wire(width: _validateWidth(width)) {
+        _wire = wire ?? _Wire(width: _validateWidth(width)) {
     if (width < 0) {
       throw LogicConstructionException(
         'Logic width must be greater than or equal to 0.',

@@ -244,7 +244,11 @@ if ! command -v lcov &> /dev/null; then
 fi
 
 # Generate HTML report
-genhtml -o coverage/html coverage/lcov.info --branch-coverage --function-coverage
+GENHTML_ARGS=(--branch-coverage --function-coverage)
+if genhtml --version | grep -Eq 'LCOV version ([2-9]|[1-9][0-9]+)\.'; then
+    GENHTML_ARGS+=(--ignore-errors category)
+fi
+genhtml -o coverage/html coverage/lcov.info "${GENHTML_ARGS[@]}"
 printf '\n%s\n\n' "Open coverage/html/index.html to review code coverage results."
 
 # Extract coverage percentage

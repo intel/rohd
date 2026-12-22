@@ -25,7 +25,6 @@ import 'package:test/test.dart';
 // ignore: implementation_imports
 import 'package:test_api/src/backend/invoker.dart' show Invoker;
 
-part 'systemverilog_simcompare.dart';
 part 'systemc_simcompare.dart';
 
 final _optionalToolSkipReasons = Expando<Set<String>>();

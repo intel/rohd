@@ -7,6 +7,8 @@
 // 2026 April 21
 // Author: Desmond Kirkpatrick <desmond.a.kirkpatrick@intel.com>
 
+import 'dart:io';
+
 import 'package:rohd/rohd.dart';
 import 'package:test/test.dart';
 
@@ -160,5 +162,50 @@ void main() {
 
       expect(SourceTracer.traceOf(mod, 'nonexistent'), isNull);
     });
+
+    test('renders terminal, editor, and HTML hierarchy reports', () async {
+      final inactiveModule = _OuterModule(Logic());
+      await inactiveModule.build();
+      expect(SourceTracer.tracesForHierarchy(inactiveModule), isEmpty);
+      expect(SourceTracer.traceOf(inactiveModule, 'intermediate'), isNull);
+      expect(SourceTracer.signalTrace(inactiveModule.input('a')), isNull);
+
+      final first = SourceTracer.activate();
+      final replacement = SourceTracer.activate();
+      expect(SourceTracer.clearIfCurrent(first), isFalse);
+      expect(SourceTracer.clearIfCurrent(replacement), isTrue);
+
+      SourceTracer.activate();
+      final mod = _OuterModule(Logic());
+      await mod.build();
+      expect(SourceTracer.signalTrace(mod.input('a')), isNotNull);
+      expect(SourceTracer.moduleTrace(mod.subModules.first), isNotNull);
+      final packageRoot = Directory.current.path;
+      final packageMap = SourceTracer.loadPackageMap(packageRoot);
+      expect(SourceTracer.loadPackageMap(packageRoot), same(packageMap));
+
+      final terminalReport = SourceTracer.hierarchyReport(
+        mod,
+        packageRoot: packageRoot,
+        skipPatterns: const [],
+      );
+      final editorReport = SourceTracer.hierarchyReport(
+        mod,
+        packageRoot: packageRoot,
+        useFileUris: true,
+        skipPatterns: const [],
+      );
+      final html = SourceTracer.htmlReport(
+        mod,
+        packageRoot: packageRoot,
+        skipPatterns: const [],
+      );
+
+      expect(terminalReport, contains('Signal Source Trace Report'));
+      expect(terminalReport, contains('source_tracer_test.dart'));
+      expect(editorReport, contains('file://'));
+      expect(html, contains('<!DOCTYPE html>'));
+      expect(html, contains('vscode://file'));
+    }, testOn: 'vm');
   });
 }

@@ -101,7 +101,7 @@ class DuplicateDestinationArrayRangeAssignment extends Module {
     dst.elements[2] <= src.elements[3];
     dst.elements[3] <= src.elements[3];
 
-    addOutput('y', width: 6) <= dst.elements.rswizzle();
+    addOutput('y', width: 6) <= dst.elements.rconcat();
   }
 }
 
@@ -4568,7 +4568,7 @@ void main() {
       });
     }
 
-  // Cleared BusSubset instances can claim names before surviving signals.
+    // Cleared BusSubset instances can claim names before surviving signals.
     test('cleared bus subsets do not claim better surviving basenames',
         () async {
       final mod = WholeNetBusCollapseNamingCollision();

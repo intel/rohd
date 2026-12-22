@@ -32,5 +32,4 @@ void main() {
     expect(() => LogicArray.netPort('not a net array'),
         throwsA(isA<InvalidPortNameException>()));
   });
-
 }

@@ -416,7 +416,7 @@ void main() {
 
     test('packed delegate operations produce expected values', () {
       final structure = MyStruct()..put(2);
-      final choices = [Const(7, width: 4), Const(9, width: 4)];
+      final choices = <Logic>[Const(7, width: 4), Const(9, width: 4)];
 
       expect((structure & Const(3, width: 2)).value.toInt(), 2);
       expect((structure | Const(1, width: 2)).value.toInt(), 3);

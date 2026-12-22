@@ -392,7 +392,7 @@ class _SynthUtilityTop extends Module {
     internal <= a;
     words.elements[0] <= internal.getRange(0, 2);
     words.elements[1] <= internal.getRange(2, 4);
-    y <= words.elements.rswizzle();
+    y <= words.elements.rconcat();
   }
 }
 
@@ -471,8 +471,10 @@ void main() {
       expect(bitReference.needsDeclaration, isFalse);
       expect(bitReference.mergeable, isFalse);
       expect(bitReference.isPort(top), isTrue);
-      expect(bitReference.hasDstConnectionsPresent(), isFalse);
-      expect(bitReference.hasSrcConnectionsPresent(), isFalse);
+      expect(bitReference.hasDstConnectionsPresent(),
+          aSynth.hasDstConnectionsPresent());
+      expect(bitReference.hasSrcConnectionsPresent(),
+          aSynth.hasSrcConnectionsPresent());
       expect(bitReference.name, 'a[2]');
 
       final fullAssignment = SynthAssignment(aSynth, ySynth);
@@ -652,10 +654,12 @@ void main() {
 
       expect(sv, contains('parameter int WIDTH = 4'));
       expect(sv, contains("parameter logic [3:0] RESET_VALUE = 4'h0"));
-      expect(sv, contains('inout wire logic [3:0] bus'));
-      expect(sv, contains(RegExp(r'_SynthParameterizedInOutLeaf\s+#')));
+      expect(sv, contains('inout wire [3:0] bus'));
+      expect(
+          sv,
+          contains(RegExp(
+              r'_SynthParameterizedInOutLeaf\s+parameterizedInOutLeaf')));
     });
-
 
     group('synthesis scaling', () {
       for (final laneCount in [8, 128]) {

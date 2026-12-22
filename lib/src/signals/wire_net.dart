@@ -267,8 +267,8 @@ class _WireNetBlasted extends _Wire implements _WireNet {
   // coverage:ignore-end
 
   // Public operations route through per-bit wires once a net is blasted, so the
-  // aggregate parent hook is only a private guard against accidental direct
-  // use. coverage:ignore-start
+  // aggregate parent hook is only a guard against accidental direct use.
+  // coverage:ignore-start
   @override
   void _addParent(_WireNetBlasted parent) => throw UnimplementedError();
   // coverage:ignore-end

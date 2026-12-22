@@ -69,13 +69,9 @@ void main() {
     });
 
     test('base Interface clone copies tagged ports', () {
-      final interface = Interface<_PortTag>()
-        // ignore: invalid_use_of_protected_member
-        ..setPorts([Logic.port('source', 4)], {_PortTag.input})
-        // ignore: invalid_use_of_protected_member
-        ..setPorts([Logic.port('result', 8)], {_PortTag.output});
+      final interface = _DefaultCloneInterface();
 
-      final clone = interface.clone();
+      final clone = interface.cloneBase();
 
       expect(clone, isA<Interface<_PortTag>>());
       expect(clone.port('source'), isNot(same(interface.port('source'))));
@@ -89,7 +85,7 @@ void main() {
     test('rejects duplicate port names', () {
       expect(
         _DuplicatePortInterface.new,
-        throwsA(isA<AssertionError>()),
+        throwsA(isA<DuplicatePortNameException>()),
       );
     });
 
@@ -131,6 +127,18 @@ void main() {
       );
     });
   });
+}
+
+class _DefaultCloneInterface extends Interface<_PortTag> {
+  _DefaultCloneInterface() {
+    setPorts([Logic.port('source', 4)], {_PortTag.input});
+    setPorts([Logic.port('result', 8)], {_PortTag.output});
+  }
+
+  Interface<_PortTag> cloneBase() => super.clone();
+
+  @override
+  _DefaultCloneInterface clone() => _DefaultCloneInterface();
 }
 
 class _TestInterface extends Interface<_PortTag> {
