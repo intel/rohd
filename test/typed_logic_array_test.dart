@@ -131,6 +131,41 @@ class _EmptyStructure extends LogicStructure {
       _EmptyStructure(name: name ?? this.name);
 }
 
+class _OneBitStructure extends LogicStructure {
+  _OneBitStructure({String? name})
+      : super([Logic(name: 'flag')], name: name ?? 'one_bit');
+
+  @override
+  _OneBitStructure clone({String? name}) =>
+      _OneBitStructure(name: name ?? this.name);
+}
+
+/// Stores single-field, one-bit structures in a local array, as a register
+/// file does, writing a field in a [Sequential] and reading through a mux.
+class _OneBitStructureStorage extends Module {
+  _OneBitStructureStorage(
+      Logic clk, Logic writeIndex, Logic writeData, Logic readIndex)
+      : super(name: 'one_bit_structure_storage') {
+    clk = addInput('clk', clk);
+    writeIndex = addInput('writeIndex', writeIndex);
+    writeData = addInput('writeData', writeData);
+    readIndex = addInput('readIndex', readIndex);
+    final storage = TypedLogicArray<_OneBitStructure, LogicValue>(
+      [2],
+      _OneBitStructure.new,
+      name: 'storage',
+    );
+    Sequential(clk, [
+      for (var index = 0; index < 2; index++)
+        If(writeIndex.eq(index),
+            then: [storage.arrayElements[index] < writeData]),
+    ]);
+    addOutput('readData') <=
+        mux(readIndex, storage.arrayElements[1].packed,
+            storage.arrayElements[0].packed);
+  }
+}
+
 class _SampleArray extends TypedLogicArray<_SampleStructure, _SampleValue> {
   final String schema;
   final List<String>? _constructionDimensionNames;
@@ -622,6 +657,28 @@ class _UnnamedLocalNestedStructuredArray extends Module {
 
 void main() {
   group('TypedLogicArray', () {
+    test(
+        'array of one-bit structures selects each element without a field '
+        'index', () async {
+      addTearDown(Simulator.reset);
+      final module =
+          _OneBitStructureStorage(Logic(), Logic(), Logic(), Logic());
+      await module.build();
+
+      final generated = module.dumpSystemVerilog();
+      expect(generated, isNot(contains(RegExp(r'storage\[\d\]\[0\]'))),
+          reason: generated);
+
+      final vectors = [
+        Vector({'clk': 0, 'writeIndex': 0, 'writeData': 1, 'readIndex': 0}, {}),
+        Vector({'clk': 1}, {'readData': 1}),
+        Vector({'clk': 0, 'writeIndex': 1, 'writeData': 0}, {}),
+        Vector({'clk': 1, 'readIndex': 1}, {'readData': 0}),
+        Vector({'clk': 0, 'readIndex': 0}, {'readData': 1}),
+      ];
+      await SimCompare.checkFunctionalVector(module, vectors);
+      SimCompare.checkIverilogVector(module, vectors);
+    });
     for (final dimensions in [
       [2],
       [2, 2]

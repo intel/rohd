@@ -1540,6 +1540,17 @@ class ArrayBusChild extends Module {
   }
 }
 
+/// Passes one bus to the array input ports of two children, so the slices
+/// that split it into array elements are shared by both connections.
+class SharedBusArrayPorts extends Module {
+  SharedBusArrayPorts(Logic a) : super(name: 'shared_bus_array_ports') {
+    a = addInput('a', a, width: 4);
+    final bus = Logic(width: 4, name: 'bus')..gets(~a);
+    addOutput('y1', width: 4) <= ArrayBusChild(bus).output('mirror');
+    addOutput('y2', width: 4) <= ArrayBusChild(bus).output('mirror');
+  }
+}
+
 /// How individual bits are tied into the intermediate bus in the kitchen-sink
 /// collapse modules.
 enum TieMechanism {
@@ -2522,6 +2533,29 @@ LogicValue _expectedWideTemporarySlice(int pattern) =>
 void main() {
   tearDown(() async {
     await Simulator.reset();
+  });
+
+  test('one bus feeding two child array ports connects both directly',
+      () async {
+    final dut = SharedBusArrayPorts(Logic(width: 4));
+    await dut.build();
+
+    final body = _topModuleBody(dut.dumpSystemVerilog());
+    expect(RegExp(r'\.data\(bus\)').allMatches(body), hasLength(2),
+        reason: body);
+
+    final vectors = [
+      for (final a in [0x0, 0x5, 0xa, 0xf])
+        Vector({'a': a}, {'y1': ~a & 0xf, 'y2': ~a & 0xf}),
+      Vector({
+        'a': LogicValue.ofString('10xz')
+      }, {
+        'y1': LogicValue.ofString('01xx'),
+        'y2': LogicValue.ofString('01xx')
+      }),
+    ];
+    await SimCompare.checkFunctionalVector(dut, vectors);
+    SimCompare.checkIverilogVector(dut, vectors);
   });
 
   for (final unpacked in [false, true]) {

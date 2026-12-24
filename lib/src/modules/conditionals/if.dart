@@ -10,6 +10,7 @@
 import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/modules/conditionals/conditional.dart';
 import 'package:rohd/src/modules/conditionals/ssa.dart';
 
 /// A conditional block to execute only if [condition] is satisfied.
@@ -110,13 +111,18 @@ class If extends Conditional {
       }
     }
 
-    for (final iff in iffs) {
-      if (driverValue(iff.condition) == LogicValue.one) {
+    final conditionReaders = _conditionReaders ??= [
+      for (final iff in iffs) driverReader(iff.condition)
+    ];
+    for (var i = 0; i < iffs.length; i++) {
+      final iff = iffs[i];
+      final conditionValue = conditionReaders[i].value;
+      if (conditionValue == LogicValue.one) {
         for (final conditional in iff.then) {
           conditional.execute(drivenSignals, guard);
         }
         break;
-      } else if (driverValue(iff.condition) != LogicValue.zero) {
+      } else if (conditionValue != LogicValue.zero) {
         // x and z propagation
         driveX(drivenSignals);
         break;
@@ -124,6 +130,14 @@ class If extends Conditional {
       // if it's 0, then continue searching down the path
     }
   }
+
+  /// Cached readers of the condition of each of [iffs] to save on lookups.
+  List<DriverValueReader>? _conditionReaders;
+
+  @override
+  @protected
+  @internal
+  void resetDriverReaders() => _conditionReaders = null;
 
   @override
   late final List<Conditional> conditionals =

@@ -629,6 +629,10 @@ class LogicStructure implements Logic {
   @override
   late final Stream<LogicValueChanged> changed = _internalPacked.changed;
 
+  @override
+  void addChangedCallback(void Function() callback) =>
+      _internalPacked.addChangedCallback(callback);
+
   /// An internal version of [packed] for instrumentation operations on this
   /// [LogicStructure].
   late final Logic _internalPacked = _generateInternalPacked();
@@ -798,6 +802,19 @@ class LogicStructure implements Logic {
   List<Logic> get _srcConnections => throw UnsupportedError('Unnecessary');
 
   @override
+  Map<(int, int), Logic> get _slices => throw UnsupportedError('Unnecessary');
+
+  @override
+  Object get valueIdentity => this;
+
+  @override
+  bool get _isSharedSlice => false;
+
+  @override
+  set _isSharedSlice(bool isSharedSlice) =>
+      throw UnsupportedError('Unnecessary');
+
+  @override
   LogicArray? get _subsetDriver => throw UnsupportedError('Unnecessary');
 
   @override
@@ -809,6 +826,22 @@ class LogicStructure implements Logic {
 
   @override
   set _unassignableReason(String? _) =>
+      throw UnsupportedError('Delegated to elements');
+
+  @override
+  String? get _unassignableReasonText =>
+      throw UnsupportedError('Delegated to elements');
+
+  @override
+  set _unassignableReasonText(String? _) =>
+      throw UnsupportedError('Delegated to elements');
+
+  @override
+  String Function()? get _unassignableReasonBuilder =>
+      throw UnsupportedError('Delegated to elements');
+
+  @override
+  set _unassignableReasonBuilder(String Function()? _) =>
       throw UnsupportedError('Delegated to elements');
 
   @override

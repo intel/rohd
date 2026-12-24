@@ -35,6 +35,39 @@ class _FanoutWaveModule extends Module {
   }
 }
 
+/// Builds a nested structure from two inputs.
+class _StructureWaveModule extends Module {
+  _StructureWaveModule(Logic a, Logic b) {
+    a = addInput('a', a, width: 2);
+    b = addInput('b', b);
+    final inner = LogicStructure([Logic(name: 'lo', width: 2)], name: 'inner');
+    final pair = LogicStructure([inner, Logic(name: 'hi')], name: 'pair');
+    inner.elements.first <= a;
+    pair.elements.last <= b;
+    addOutput('loOut', width: 2) <= inner.elements.first;
+    addOutput('hiOut') <= pair.elements.last;
+  }
+}
+
+/// Records which signals [onValueChange] reports at each timestamp.
+class _ValueChangeRecordingService extends WaveformService {
+  final Map<int, Set<String>> changedNames = {};
+
+  _ValueChangeRecordingService(super.module,
+      {required String outputPath, required super.format})
+      : super(
+          outputDirectory: Directory(outputPath).parent.path,
+          outputFileName: File(outputPath).uri.pathSegments.last,
+          register: false,
+          writeToFile: true,
+        );
+
+  @override
+  void onValueChange(Logic signal, int timestamp) {
+    changedNames.putIfAbsent(timestamp, () => {}).add(signal.name);
+  }
+}
+
 class _LiveFstQueryWaveformService extends WaveformService {
   Map<String, List<(int, String)>>? liveValuesAtWindowEntry;
 
@@ -257,6 +290,71 @@ void main() {
     fstFile.deleteSync();
   });
 
+  test('FST preserves full-width values across blocks', () async {
+    const width = 128;
+    final a = Logic(name: 'a', width: width);
+    final mod = _SimpleWaveModule(a);
+    await mod.build();
+
+    Directory(_tempDumpDir).createSync(recursive: true);
+    final fstFile = File(_temporaryFstPath('fullWidthValues'));
+    addTearDown(() {
+      if (fstFile.existsSync()) {
+        fstFile.deleteSync();
+      }
+    });
+
+    final values = <int, String>{
+      0: '1'.padRight(width, '0'),
+      10: '1'.padLeft(width, '0'),
+      20: '10xz'.padLeft(width, '0'),
+      30: '0' * width,
+      40: '1' * width,
+    };
+    a.put(LogicValue.ofString(values[0]!));
+    final service = WaveformService.fst(
+      mod,
+      outputDirectory: _tempDumpDir,
+      outputBaseName: 'temp_wave_fullWidthValues',
+      signalFilter: (signal) => signal.name == 'a',
+      register: false,
+      config: const FstWriterConfig(maxChangesPerBlock: 2),
+    );
+    for (final entry in values.entries.skip(1)) {
+      Simulator.registerAction(
+        entry.key,
+        () => a.put(LogicValue.ofString(entry.value)),
+      );
+    }
+    await Simulator.run();
+
+    final query = service.createWaveformQuery();
+    final signal = query.signals.singleWhere((signal) => signal.name == 'a');
+    final changes = query.changes(signal, startTime: 0, endTime: 40).toList();
+    for (final entry in values.entries) {
+      expect(
+        changes.where((change) => change.time == entry.key).last.value,
+        entry.value,
+      );
+    }
+
+    if (executableExists('fst2vcd')) {
+      final conversion = Process.runSync('fst2vcd', [fstFile.path]);
+      expect(conversion.exitCode, 0, reason: '${conversion.stderr}');
+      for (final entry in values.entries) {
+        expect(
+          VcdParser.confirmValue(
+            conversion.stdout as String,
+            'a',
+            entry.key,
+            LogicValue.ofString(entry.value),
+          ),
+          isTrue,
+        );
+      }
+    }
+  });
+
   test('FST writer tuning uses the backend-specific constructor', () async {
     final mod = _SimpleWaveModule(Logic(name: 'a'));
     await mod.build();
@@ -406,6 +504,121 @@ void main() {
       equals(timescale.exponent),
     );
     expect(fstEvents['a']![100], equals('1'));
+  });
+
+  // One input fans out to sixteen outputs on the same wire: every name is
+  // declared against one identifier, carries the input's values, and is still
+  // reported to the per-signal hook.
+  for (final format in WaveOutputFormat.values) {
+    test('signals sharing a value are aliases in ${format.name}', () async {
+      final a = Logic(name: 'a', width: 4);
+      final mod = _FanoutWaveModule(a);
+      await mod.build();
+      a.put(3);
+
+      Directory(_tempDumpDir).createSync(recursive: true);
+      final path = format == WaveOutputFormat.vcd
+          ? _temporaryVcdPath('aliases')
+          : _temporaryFstPath('aliases');
+      final service =
+          _ValueChangeRecordingService(mod, outputPath: path, format: format);
+
+      Simulator.registerAction(10, () => a.put(9));
+      Simulator.registerAction(20, () {});
+      await Simulator.run();
+
+      expect(service.changedNames[10],
+          containsAll(['a', for (var i = 0; i < 16; i++) 'out$i']));
+
+      if (format == WaveOutputFormat.fst) {
+        // Every name is queryable, with the history of the value it shares.
+        final query = service.createWaveformQuery();
+        final names = {for (final signal in query.signals) signal.name};
+        expect(names, containsAll(['a', for (var i = 0; i < 16; i++) 'out$i']));
+        for (final signal in query.signals) {
+          expect(
+              query
+                  .changes(signal, startTime: 0, endTime: 20)
+                  .map((change) => (change.time, change.value)),
+              [(0, '0011'), (10, '1001')],
+              reason: signal.name);
+        }
+      }
+
+      final String vcdContents;
+      if (format == WaveOutputFormat.vcd) {
+        vcdContents = File(path).readAsStringSync();
+      } else {
+        if (!executableExists('fst2vcd')) {
+          File(path).deleteSync();
+          return;
+        }
+        final conversion = Process.runSync('fst2vcd', [path]);
+        expect(conversion.exitCode, 0, reason: '${conversion.stderr}');
+        vcdContents = conversion.stdout as String;
+      }
+      final identifiers = {
+        for (final match
+            in RegExp(r'\$var \S+ 4 (\S+) (a|out\d+) ').allMatches(vcdContents))
+          match.group(1),
+      };
+      expect(identifiers, hasLength(1), reason: vcdContents);
+      for (final name in ['a', 'out0', 'out15']) {
+        expect(
+            VcdParser.confirmValue(
+                vcdContents, name, 10, LogicValue.ofInt(9, 4)),
+            isTrue,
+            reason: name);
+      }
+
+      File(path).deleteSync();
+    });
+  }
+
+  // Each field of a nested structure changes on its own; the structure's
+  // value is recorded whenever any of its leaves changes.
+  test('records structures when any of their fields change', () async {
+    final a = Logic(name: 'a', width: 2);
+    final b = Logic(name: 'b');
+    final mod = _StructureWaveModule(a, b);
+    await mod.build();
+    a.put(0);
+    b.put(0);
+
+    Directory(_tempDumpDir).createSync(recursive: true);
+    final path = _temporaryVcdPath('structures');
+    WaveformService.fromOutputPath(mod, outputPath: path, register: false);
+
+    Simulator.registerAction(10, () => a.put(2));
+    Simulator.registerAction(20, () => b.put(1));
+    Simulator.registerAction(30, () {
+      a
+        ..put(1)
+        ..put(2);
+    });
+    Simulator.registerAction(40, () {});
+    await Simulator.run();
+
+    final vcdContents = File(path).readAsStringSync();
+    for (final (time, pair, inner) in [
+      (0, 0, 0),
+      (10, 2, 2),
+      (20, 6, 2),
+      (35, 6, 2),
+    ]) {
+      expect(
+          VcdParser.confirmValue(
+              vcdContents, 'pair', time, LogicValue.ofInt(pair, 3)),
+          isTrue,
+          reason: 'pair at $time');
+      expect(
+          VcdParser.confirmValue(
+              vcdContents, 'inner', time, LogicValue.ofInt(inner, 2)),
+          isTrue,
+          reason: 'inner at $time');
+    }
+
+    File(path).deleteSync();
   });
 
   test('FST converted to VCD preserves values and window snapshots', () async {
@@ -580,6 +793,7 @@ Future<void> _dumpParityWaveform(
 
   Simulator.registerAction(10, () => a.put(0x2));
   Simulator.registerAction(20, () => a.put(0xf));
+  Simulator.registerAction(30, () => a.put(LogicValue.ofString('10xz')));
   await Simulator.run();
 }
 
@@ -651,7 +865,13 @@ Map<String, Map<int, String>> _readVcdEvents(
     if (parts.length != 2 || !markerToWidth.containsKey(parts[1])) {
       return null;
     }
-    return (marker: parts[1], value: parts[0].substring(1));
+    final value = parts[0].substring(1);
+    final extension =
+        value.startsWith('x') || value.startsWith('z') ? value[0] : '0';
+    return (
+      marker: parts[1],
+      value: value.padLeft(markerToWidth[parts[1]]!, extension),
+    );
   }
 
   for (final marker in markerToWidth.keys) {
