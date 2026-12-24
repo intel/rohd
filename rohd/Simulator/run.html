@@ -70,69 +70,7 @@ it finishes or is stopped.</p>
     
 <section class="summary source-code" id="source">
   <h2><span>Implementation</span></h2>
-  <pre class="language-dart"><code class="language-dart">static Future&lt;void&gt; run() async {
-  if (simulationHasEnded) {
-    throw Exception(&#39;Simulation has already been run and ended.&#39;
-        &#39;  To run a new simulation, use Simulator.reset().&#39;);
-  }
-
-  &#47;&#47; Yield execution to the event loop before beginning the simulation.
-  await Future(() {});
-
-  if (!hasStepsRemaining() &amp;&amp;
-      _simExceptions.isEmpty &amp;&amp;
-      !_simulationEndRequested) {
-    logger.warning(
-      &#39;Simulator.run() completed without any registered or injected events.&#39;,
-    );
-  }
-
-  while (hasStepsRemaining() &amp;&amp;
-      _simExceptions.isEmpty &amp;&amp;
-      !_simulationEndRequested &amp;&amp;
-      (_maxSimTime &lt; 0 || _currentTimestamp &lt; _maxSimTime)) {
-    try {
-      await tick();
-    } catch (_) {
-      &#47;&#47; trigger the end of simulation if an error occurred
-      _simulationEndedCompleter.complete();
-
-      rethrow;
-    }
-  }
-
-  &#47;&#47; initially, just log the exceptions
-  for (final err in _simExceptions) {
-    logger.severe(err.exception.toString(), err.exception, err.stackTrace);
-  }
-
-  if (_currentTimestamp &gt;= _maxSimTime &amp;&amp; _maxSimTime &gt; 0) {
-    logger.warning(&#39;Simulation ended due to maximum simulation time.&#39;);
-  }
-
-  while (_endOfSimulationActions.isNotEmpty) {
-    final endOfSimAction = _endOfSimulationActions.removeFirst();
-
-    try {
-      await endOfSimAction();
-    } catch (_) {
-      &#47;&#47; trigger the end of simulation if an error occurred
-      _simulationEndedCompleter.complete();
-
-      rethrow;
-    }
-  }
-
-  _simulationEndedCompleter.complete();
-
-  &#47;&#47; now, rethrow any exceptions now that sim is over and end of sim actions
-  &#47;&#47; have all executed
-  for (final err in _simExceptions) {
-    throw err.exception;
-  }
-
-  await simulationEnded;
-}</code></pre>
+  <pre class="language-dart"><code class="language-dart">static Future&lt;void&gt; run() =&gt; _run();</code></pre>
 </section>
 
 

@@ -445,6 +445,20 @@ it finishes or is stopped.
 
 </dd>
 
+        <dt id="runUntil" class="callable">
+  <span class="name"><a href="../rohd/Simulator/runUntil.html">runUntil</a></span><span class="signature">(<wbr><span class="parameter" id="runUntil-param-time"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/int-class.html">int</a></span> <span class="parameter-name">time</span></span>)
+    <span class="returntype parameter">&#8594; <a href="https://api.flutter.dev/flutter/dart-async/Future-class.html">Future</a><span class="signature">&lt;<wbr><span class="type-parameter">void</span>&gt;</span></span>
+  </span>
+  
+
+</dt>
+<dd>
+  Runs the simulation like <a href="../rohd/Simulator/run.html">run</a>, but pauses without ending it once there
+are no more steps to execute at or before <code>time</code>.
+  
+
+</dd>
+
         <dt id="setMaxSimTime" class="callable">
   <span class="name"><a href="../rohd/Simulator/setMaxSimTime.html">setMaxSimTime</a></span><span class="signature">(<wbr><span class="parameter" id="setMaxSimTime-param-newMaxSimTime"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/int-class.html">int</a></span> <span class="parameter-name">newMaxSimTime</span></span>)
     <span class="returntype parameter">&#8594; void</span>
