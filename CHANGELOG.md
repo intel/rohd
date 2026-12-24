@@ -33,6 +33,7 @@
 - `Combinational` detects a write after read by stamping each signal it reads with the current execution, instead of subscribing to and cancelling a glitch listener for every read signal on every execution.
 - Reduce the cost of each signal update: a `put` of a `LogicValue` of the right width is used as is, checks that rarely apply are skipped, values of the same representation are compared directly, and one-bit filled values are not reallocated.
 - At the end of each tick, the simulator compares only signals that changed during the tick to emit `changed` events, instead of every signal with a `changed` listener, which made waveform capture of large designs slow. Events keep the order in which signals were first listened to.
+- A signal with a `changed` listener, such as a pending `nextPosedge`, is kept alive until the listener is cancelled or `Simulator.reset`, so the listener still fires when nothing else references the signal; previously garbage collection could drop it and hang the awaiting code.
 
 ### Construction and build performance
 

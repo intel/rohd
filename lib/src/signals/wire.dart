@@ -24,6 +24,11 @@ class _WireLifecycle {
   /// because their changes are not noted.
   static final List<WeakReference<_Wire>> _watchedDerived = [];
 
+  /// Wires whose [_Wire.changed] stream has listeners, held strongly so that
+  /// a pending listener (such as a `nextPosedge` being awaited) still fires
+  /// when nothing else references the wire, until [Simulator.reset].
+  static final Set<_Wire> _listened = {};
+
   /// The order in which the next watched wire emits changed events.
   static int _nextWatchIndex = 0;
 
@@ -181,6 +186,7 @@ class _WireLifecycle {
     if (!_awaitingReset) {
       _awaitingReset = true;
       unawaited(Simulator.resetRequested.then((_) {
+        _listened.clear();
         _forEachLiveWire(_wires, (wire) {
           wire._preTickValue = wire.value;
         });
@@ -305,8 +311,12 @@ class _Wire {
   /// The controller remains open after wire adoption so existing listeners
   /// continue receiving forwarded [changed] events from the adopted wire.
   // ignore: close_sinks
-  final StreamController<LogicValueChanged> _changedController =
-      StreamController<LogicValueChanged>.broadcast(sync: true);
+  late final StreamController<LogicValueChanged> _changedController =
+      StreamController<LogicValueChanged>.broadcast(
+    sync: true,
+    onListen: () => _WireLifecycle._listened.add(this),
+    onCancel: () => _WireLifecycle._listened.remove(this),
+  );
 
   /// Tracks whether is being subscribed to by anything/anyone.
   bool _changedBeingWatched = false;
