@@ -66,7 +66,8 @@ void main() {
   // child's output must keep its own ID and history in the debugger data.
   for (final format in WaveOutputFormat.values) {
     test('same-named submodules keep separate signals in ${format.name}',
-        () async {
+        // writes the waveform file
+        testOn: 'vm', () async {
       final a = Logic(name: 'a');
       final b = Logic(name: 'b');
       final module = _SameNamedChildrenModule(a, b);

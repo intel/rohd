@@ -533,14 +533,14 @@ abstract class LogicValue implements Comparable<LogicValue> {
   ) {
     assert(width <= INT_BITS, 'Should only be used for small values');
 
+    // Compare against zero: on the web, `&` yields unsigned results, so a
+    // masked value cannot be compared with the signed mask directly.
     final mask = _SmallLogicValue._maskOfWidth(width);
-    final maskedValue = value & mask;
-    final maskedInvalid = invalid & mask;
     return _filledIfPossible(
-          maskedValue == mask,
-          maskedValue == 0,
-          maskedInvalid == mask,
-          maskedInvalid == 0,
+          (value ^ mask) & mask == 0,
+          value & mask == 0,
+          (invalid ^ mask) & mask == 0,
+          invalid & mask == 0,
           width,
         ) ??
         _SmallLogicValue(value, invalid, width);
