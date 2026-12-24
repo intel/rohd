@@ -92,7 +92,7 @@
   for (final signalId in signalIds) {
     List&lt;Map&lt;String, dynamic&gt;&gt; filteredData;
 
-    if (isFstBacked) {
+    if (_isFstSignal(signalId)) {
       &#47;&#47; FST mode: read from disk blocks + hot buffer.
       filteredData = _queryFstSignal(
         signalId,
@@ -108,9 +108,7 @@
           .toList();
     }
 
-    final found = isFstBacked
-        ? _signalIdToFstHandle.containsKey(signalId)
-        : _signalData.containsKey(signalId);
+    final found = _isFstSignal(signalId) || _signalData.containsKey(signalId);
 
     developer.log(
       &#39;  signalId=&quot;$signalId&quot; found=$found &#39;

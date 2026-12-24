@@ -78,16 +78,24 @@ within the time range [startTime, endTime].</p>
   int handleIndex,
   int startTime,
   int endTime,
-) =&gt;
-    _changes
-        .where(
-          (c) =&gt;
-              c.handleIndex == handleIndex &amp;&amp;
-              c.time &gt;= startTime &amp;&amp;
-              c.time &lt;= endTime,
-        )
-        .map((c) =&gt; (time: c.time, value: c.value))
-        .toList();</code></pre>
+) {
+  final changes = _headerWritten ? _signalChanges[handleIndex] : null;
+  if (changes == null || changes.length == 0) {
+    return const [];
+  }
+  final signal = _signals[handleIndex];
+  return [
+    for (final change in decodeFstSignalChanges(
+      Uint8List.sublistView(changes.bytes, 0, changes.length),
+      FstSignalInfo(
+          name: signal.name, width: signal.width, isReal: signal.isReal),
+      _blockTimes,
+      startTime: startTime,
+      endTime: endTime,
+    ))
+      (time: change.time, value: change.value),
+  ];
+}</code></pre>
 </section>
 
 

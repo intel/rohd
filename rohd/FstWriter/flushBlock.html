@@ -75,37 +75,24 @@ in memory while historical data lives on disk.</p>
 <section class="summary source-code" id="source">
   <h2><span>Implementation</span></h2>
   <pre class="language-dart"><code class="language-dart">void flushBlock() {
-  if (_changes.isEmpty) {
+  if (_blockChangeCount == 0) {
     return;
   }
   if (!_headerWritten) {
     throw StateError(&#39;Must call writeHeader() before flushing blocks&#39;);
   }
 
-  &#47;&#47; Keep equal-time updates to each signal in emission order. They may
-  &#47;&#47; otherwise be reversed by List.sort, changing the final value in a frame.
-  _changes.sort((a, b) {
-    final cmp = a.time.compareTo(b.time);
-    if (cmp != 0) {
-      return cmp;
-    }
-    final handleCmp = a.handleIndex.compareTo(b.handleIndex);
-    return handleCmp != 0 ? handleCmp : a.sequence.compareTo(b.sequence);
-  });
+  final blockStart = _blockTimes.first;
+  final blockEnd = _blockTimes.last;
 
-  final blockStart = _changes.first.time;
-  final blockEnd = _changes.last.time;
-
+  final blockOffset = _file.positionSync();
   &#47;&#47; A frame is the carry-over state before any changes at the block&#39;s
   &#47;&#47; first timestamp. Those changes must remain in the encoded chains so
   &#47;&#47; standard FST readers can observe them.
-  final frameValues = List&lt;String&gt;.from(_nextFrameBase);
-
-  final blockOffset = _file.positionSync();
   _writeVcDataBlock(
     blockStartTime: blockStart,
     blockEndTime: blockEnd,
-    frameValues: frameValues,
+    frameBytes: _nextFrame,
   );
   final blockEndPos = _file.positionSync();
 
@@ -127,8 +114,13 @@ in memory while historical data lives on disk.</p>
   _endTime = blockEnd;
 
   &#47;&#47; Carry-over state for next block&#39;s frame
-  _nextFrameBase = List&lt;String&gt;.from(_currentValues);
-  _changes.clear();
+  _nextFrame.setAll(0, _currentFrame);
+  for (final index in _changedSignals) {
+    _signalChanges[index]!.clear();
+  }
+  _changedSignals.clear();
+  _blockTimes.clear();
+  _blockChangeCount = 0;
 }</code></pre>
 </section>
 

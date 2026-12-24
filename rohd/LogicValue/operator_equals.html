@@ -77,6 +77,20 @@
   <h2><span>Implementation</span></h2>
   <pre class="language-dart"><code class="language-dart">@override
 bool operator ==(Object other) {
+  if (identical(this, other)) {
+    return true;
+  }
+  &#47;&#47; The representations most values use, compared without packing.
+  final self = this;
+  if (self is _SmallLogicValue &amp;&amp; other is _SmallLogicValue) {
+    return self.width == other.width &amp;&amp;
+        self._value == other._value &amp;&amp;
+        self._invalid == other._invalid;
+  }
+  if (self is _FilledLogicValue &amp;&amp; other is _FilledLogicValue) {
+    return self.width == other.width &amp;&amp;
+        (self._value == other._value || self.width == 0);
+  }
   if (other is! LogicValue) {
     return false;
   }

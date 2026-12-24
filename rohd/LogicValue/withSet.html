@@ -83,11 +83,30 @@ the position of the <code>update</code> would cause an overrun past the <a href=
     );
   }
 
-  return [
-    getRange(startIndex + update.width, width),
-    update,
-    getRange(0, startIndex),
-  ].concat();
+  if (startIndex &lt; 0) {
+    return [
+      getRange(startIndex + update.width, width),
+      update,
+      getRange(0, startIndex),
+    ].concat();
+  }
+
+  if (width &lt;= INT_BITS) {
+    final updateMask =
+        _SmallLogicValue._maskOfWidth(update.width) &lt;&lt; startIndex;
+    return _smallLogicValueOrFilled(
+      (_intValue &amp; ~updateMask) | (update._intValue &lt;&lt; startIndex),
+      (_intInvalid &amp; ~updateMask) | (update._intInvalid &lt;&lt; startIndex),
+      width,
+    );
+  }
+
+  final updateMask = _BigLogicValue._maskOfWidth(update.width) &lt;&lt; startIndex;
+  return _bigLogicValueOrFilled(
+    (_bigIntValue &amp; ~updateMask) | (update._bigIntValue &lt;&lt; startIndex),
+    (_bigIntInvalid &amp; ~updateMask) | (update._bigIntInvalid &lt;&lt; startIndex),
+    width,
+  );
 }</code></pre>
 </section>
 

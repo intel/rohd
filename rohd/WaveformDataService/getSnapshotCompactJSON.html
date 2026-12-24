@@ -78,7 +78,9 @@ hierarchy tree (OccurrenceAddress navigation).</p>
   final values = &lt;String, String&gt;{};
 
   if (isFstBacked) {
-    &#47;&#47; FST mode: query disk + hot buffer for each signal.
+    &#47;&#47; FST mode: read every signal&#39;s value from disk and the hot buffer at
+    &#47;&#47; once.
+    final fstValues = _fstQuery!.valuesAt(time);
     for (final entry in _signalIdToFstHandle.entries) {
       final signalId = entry.key;
       final addrStr = _signalIdToAddress[signalId];
@@ -86,50 +88,52 @@ hierarchy tree (OccurrenceAddress navigation).</p>
         continue;
       }
 
-      final value = _getValueAtTimeFst(signalId, time) ?? &#39;x&#39;;
-      values[addrStr] = value;
-    }
-  } else {
-    &#47;&#47; VCD mode: in-memory binary search.
-    for (final entry in _signalData.entries) {
-      final signalId = entry.key;
-      final changes = entry.value;
-      final addrStr = _signalIdToAddress[signalId];
-      if (addrStr == null) {
-        continue;
-      }
-      if (changes.isEmpty) {
-        &#47;&#47; No recorded changes — the signal was set before listeners were
-        &#47;&#47; attached (e.g. constant arrays).  Fall back to the live Logic
-        &#47;&#47; value if a Logic reference is available.
-        final logic = _idToLogicMap[signalId];
-        if (logic != null) {
-          values[addrStr] = _formatLogicValue(logic);
-        }
-        continue;
-      }
-
-      var value = &#39;x&#39;;
-      var lo = 0;
-      var hi = changes.length - 1;
-      var res = -1;
-      while (lo &lt;= hi) {
-        final mid = (lo + hi) &gt;&gt; 1;
-        if (changes[mid].time &lt;= time) {
-          res = mid;
-          lo = mid + 1;
-        } else {
-          hi = mid - 1;
-        }
-      }
-      if (res != -1) {
-        value = changes[res].value;
-      }
-
+      final value = fstValues[entry.value.handle - 1] ?? &#39;x&#39;;
       values[addrStr] = value;
     }
   }
 
+  &#47;&#47; Signals recorded in memory: in-memory binary search.
+  for (final entry in _signalData.entries) {
+    final signalId = entry.key;
+    if (_isFstSignal(signalId)) {
+      continue;
+    }
+    final changes = entry.value;
+    final addrStr = _signalIdToAddress[signalId];
+    if (addrStr == null) {
+      continue;
+    }
+    if (changes.isEmpty) {
+      &#47;&#47; No recorded changes — the signal was set before listeners were
+      &#47;&#47; attached (e.g. constant arrays).  Fall back to the live Logic
+      &#47;&#47; value if a Logic reference is available.
+      final logic = _idToLogicMap[signalId];
+      if (logic != null) {
+        values[addrStr] = _formatLogicValue(logic);
+      }
+      continue;
+    }
+
+    var value = &#39;x&#39;;
+    var lo = 0;
+    var hi = changes.length - 1;
+    var res = -1;
+    while (lo &lt;= hi) {
+      final mid = (lo + hi) &gt;&gt; 1;
+      if (changes[mid].time &lt;= time) {
+        res = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    if (res != -1) {
+      value = changes[res].value;
+    }
+
+    values[addrStr] = value;
+  }
   return jsonEncode({&#39;time&#39;: time, &#39;v&#39;: values});
 }</code></pre>
 </section>

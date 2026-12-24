@@ -74,7 +74,9 @@ bit has the same value of <code>fill</code>.</p>
 <section class="summary source-code" id="source">
   <h2><span>Implementation</span></h2>
   <pre class="language-dart"><code class="language-dart">static LogicValue filled(int width, LogicValue fill) =&gt;
-    _FilledLogicValue(fill._enum, width);</code></pre>
+    (width == 1 &amp;&amp; fill.width == 1 &amp;&amp; fill is _FilledLogicValue)
+        ? fill
+        : _FilledLogicValue(fill._enum, width);</code></pre>
 </section>
 
 

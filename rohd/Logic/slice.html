@@ -78,6 +78,9 @@ nextVal &lt;= val.slice(val.width - 1, -3); // = val.slice(7,5) &amp; output: 0b
 nextVal &lt;= val.slice(5, 0); // = val.slice(-3, -8) &amp; output: 0b001110, where the output.width=6
 </code></pre>
 <p>If <a href="../../rohd/Logic/isNet.html">isNet</a>, then the result will also be a net.</p>
+<p>Repeated requests for the same range return the same signal, except on
+nets and output or inOut ports, or once that signal has become an element
+of a <a href="../../rohd/LogicStructure-class.html">LogicStructure</a>; then each request creates a new one.</p>
 </section>
 
 
@@ -104,8 +107,22 @@ nextVal &lt;= val.slice(5, 0); // = val.slice(-3, -8) &amp; output: 0b001110, wh
     );
   }
 
-  &#47;&#47; Create a new bus subset
-  return BusSubset(this, modifiedStartIndex, modifiedEndIndex).subset;
+  &#47;&#47; Output and inOut ports are the same object inside and outside their
+  &#47;&#47; module, so a reused slice could cross the module boundary.
+  if (isNet || isOutput || isInOut) {
+    return BusSubset(this, modifiedStartIndex, modifiedEndIndex).subset;
+  }
+
+  final key = (modifiedStartIndex, modifiedEndIndex);
+  final cached = _slices[key];
+  &#47;&#47; A structure member cannot join another structure, so only reuse a slice
+  &#47;&#47; that has not been adopted into one.
+  if (cached != null &amp;&amp; cached.parentStructure == null) {
+    return cached;
+  }
+  return _slices[key] = BusSubset(this, modifiedStartIndex, modifiedEndIndex)
+      .subset
+    .._isSharedSlice = true;
 }</code></pre>
 </section>
 

@@ -69,6 +69,8 @@
 <p><code>time</code> is the simulation timestamp.
 <code>handle</code> is the signal handle returned by <a href="../../rohd/FstWriter/declareSignal.html">declareSignal</a>.
 <code>value</code> is the new value as a string (e.g., '0', '1', '01010101', 'x').</p>
+<p>Times must not decrease from one change to the next, as in other FST
+writers; changes at the same time are kept in the order emitted.</p>
 </section>
 
 
@@ -79,20 +81,37 @@
   if (!_headerWritten) {
     throw StateError(&#39;Must call writeHeader() before emitting value changes&#39;);
   }
+  if (_blockTimes.isEmpty || time &gt; _blockTimes.last) {
+    if (time &lt; _lastEmittedTime) {
+      throw ArgumentError.value(time, &#39;time&#39;,
+          &#39;must not precede the previous change at $_lastEmittedTime&#39;);
+    }
+    _blockTimes.add(time);
+  } else if (time &lt; _blockTimes.last) {
+    throw ArgumentError.value(time, &#39;time&#39;,
+        &#39;must not precede the previous change at ${_blockTimes.last}&#39;);
+  }
+  _lastEmittedTime = time;
   if (_endTime &lt; time) {
     _endTime = time;
   }
-  _changes.add(_ValueChange(
-    time,
-    handle.handle - 1,
-    value,
-    _changeSequence++,
-  ));
-  _currentValues[handle.handle - 1] = value;
+
+  final index = handle.handle - 1;
+  final changes = _signalChanges[index] ??= _SignalChanges();
+  if (changes.length == 0) {
+    _changedSignals.add(index);
+  }
+  final timeIndex = _blockTimes.length - 1;
+  _encodeChange(
+      changes, _signals[index], timeIndex - changes.lastTimeIndex, value);
+  changes.lastTimeIndex = timeIndex;
+  _blockChangeCount++;
+
+  _currentValues[index] = value;
+  _storeFrameValue(index, value);
 
   &#47;&#47; Auto-flush if threshold is reached
-  if (config.maxChangesPerBlock &gt; 0 &amp;&amp;
-      _changes.length &gt;= config.maxChangesPerBlock) {
+  if (_blockChangeLimit &gt; 0 &amp;&amp; _blockChangeCount &gt;= _blockChangeLimit) {
     flushBlock();
   }
 }</code></pre>

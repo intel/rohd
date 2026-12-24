@@ -77,9 +77,10 @@ associated with <code>driver</code>.</p>
 <section class="summary source-code" id="source">
   <h2><span>Implementation</span></h2>
   <pre class="language-dart"><code class="language-dart">@protected
-LogicValue driverValue(Logic driver) =&gt;
-    _driverValueOverrideMap[driverInput(driver)] ??
-    _assignedDriverToInputMap[driver]!.value;</code></pre>
+LogicValue driverValue(Logic driver) {
+  final input = driverInput(driver);
+  return _driverValueOverrideMap[input]?.value ?? input.value;
+}</code></pre>
 </section>
 
 

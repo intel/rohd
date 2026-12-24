@@ -80,12 +80,29 @@ start_time and end_time, which are fixed up during <a href="../../rohd/FstWriter
   _headerWritten = true;
 
   &#47;&#47; Initialize value tracking for incremental block flushing
-  final defaults = List&lt;String&gt;.generate(_signals.length, (i) {
+  _currentValues = List&lt;String&gt;.generate(_signals.length, (i) {
     final sig = _signals[i];
     return sig.isReal ? &#39;0.0&#39; : &#39;x&#39; * sig.width;
   });
-  _currentValues = List&lt;String&gt;.from(defaults);
-  _nextFrameBase = List&lt;String&gt;.from(defaults);
+  var frameLength = 0;
+  _frameOffsets = List&lt;int&gt;.generate(_signals.length, (i) {
+    final offset = frameLength;
+    frameLength += _signals[i].frameLength;
+    return offset;
+  }, growable: false);
+  _currentFrame = Uint8List(frameLength);
+  _currentFrameData = ByteData.sublistView(_currentFrame);
+  for (var i = 0; i &lt; _signals.length; i++) {
+    _storeFrameValue(i, _currentValues[i]);
+  }
+  _nextFrame = Uint8List.fromList(_currentFrame);
+  _signalChanges = List&lt;_SignalChanges?&gt;.filled(_signals.length, null);
+  _blockChangeLimit = config.adaptiveBlockSize
+      ? math.max(
+          config.maxChangesPerBlock,
+          FstWriterConfig.defaultChangesPerSignalPerBlock * _signals.length,
+        )
+      : config.maxChangesPerBlock;
 }</code></pre>
 </section>
 

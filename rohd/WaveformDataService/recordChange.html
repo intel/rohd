@@ -84,9 +84,10 @@ This eliminates unbounded memory growth for long simulations.</p>
   <pre class="language-dart"><code class="language-dart">void recordChange(String signalId, int time, String value) {
   _currentTime = time &gt; _currentTime ? time : _currentTime;
 
-  &#47;&#47; In FST mode, skip in-memory storage — the FstWriter holds the hot
-  &#47;&#47; buffer and flushed blocks on disk.  Query methods read from there.
-  if (isFstBacked) {
+  &#47;&#47; Skip in-memory storage of signals in the FST file — the FstWriter
+  &#47;&#47; holds the hot buffer and flushed blocks on disk.  Query methods read
+  &#47;&#47; from there.
+  if (_isFstSignal(signalId)) {
     return;
   }
 

@@ -66,7 +66,7 @@
   <dt>Implemented types</dt>
   <dd>
     <ul class="comma-separated clazz-relationships">
-        <li><a href="../rohd/WaveformWriter-class.html">WaveformWriter</a></li>
+        <li><a href="../rohd/AliasingWaveformWriter-class.html">AliasingWaveformWriter</a></li>
     </ul>
   </dd>
         
@@ -225,6 +225,20 @@
 </dt>
 <dd>
   Creates a format-independent query capability, when supported.
+  <div class="features"><span class="feature">override</span></div>
+
+</dd>
+
+        <dt id="declareAlias" class="callable">
+  <span class="name"><a href="../rohd/FstWaveformWriter/declareAlias.html">declareAlias</a></span><span class="signature">(<wbr><span class="parameter" id="declareAlias-param-name"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a></span> <span class="parameter-name">name</span>, </span><span class="parameter" id="declareAlias-param-handle"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/Object-class.html">Object</a></span> <span class="parameter-name">handle</span>, {</span><span class="parameter" id="declareAlias-param-direction"><span>required</span> <span class="type-annotation"><a href="../rohd/WaveformSignalDirection.html">WaveformSignalDirection</a></span> <span class="parameter-name">direction</span></span>})
+    <span class="returntype parameter">&#8594; <a href="https://api.flutter.dev/flutter/dart-core/Object-class.html">Object</a></span>
+  </span>
+  
+
+</dt>
+<dd>
+  Declares <code>name</code> as an alias of the signal of <code>handle</code> and returns the
+handle to use for it, whose value changes are those of <code>handle</code>.
   <div class="features"><span class="feature">override</span></div>
 
 </dd>

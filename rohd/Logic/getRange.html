@@ -83,6 +83,8 @@ nextVal &lt;= val.getRange(0, 6); // = val.slice(0, -2) &amp; output: 0b001110, 
 nextVal &lt;= val.getRange(-3); // the endIndex will be auto assign to val.width
 </code></pre>
 <p>If <a href="../../rohd/Logic/isNet.html">isNet</a>, then the result will also be a net.</p>
+<p>Repeated requests for the same range return the same signal, as for
+<a href="../../rohd/Logic/slice.html">slice</a>.</p>
 </section>
 
 

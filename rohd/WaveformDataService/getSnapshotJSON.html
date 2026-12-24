@@ -84,45 +84,13 @@ binary search. Returns a JSON object:</p>
   final signals = &lt;String, Map&lt;String, dynamic&gt;&gt;{};
 
   if (isFstBacked) {
-    &#47;&#47; FST mode: iterate over all tracked signals and query disk + hot
-    &#47;&#47; buffer for the value at-or-before `time`.
-    for (final signalId in _signalIdToFstHandle.keys) {
+    &#47;&#47; FST mode: read every signal&#39;s value at-or-before `time` from disk
+    &#47;&#47; and the hot buffer at once.
+    final fstValues = _fstQuery!.valuesAt(time);
+    for (final MapEntry(key: signalId, value: handle)
+        in _signalIdToFstHandle.entries) {
       final metadata = _signalMetadata[signalId];
-      final value = _getValueAtTimeFst(signalId, time);
-
-      signals[signalId] = {
-        &#39;value&#39;: value ?? &#39;x&#39;,
-        &#39;name&#39;: metadata?.name ?? signalId.split(&#39;&#47;&#39;).last,
-        &#39;width&#39;: metadata?.width ?? 1,
-        if (metadata?.direction != null) &#39;direction&#39;: metadata!.direction,
-      };
-    }
-  } else {
-    &#47;&#47; VCD mode: in-memory binary search.
-    for (final entry in _signalData.entries) {
-      final signalId = entry.key;
-      final changes = entry.value;
-      final metadata = _signalMetadata[signalId];
-
-      &#47;&#47; Binary search for value at-or-before time
-      String? value;
-      if (changes.isNotEmpty) {
-        var lo = 0;
-        var hi = changes.length - 1;
-        var res = -1;
-        while (lo &lt;= hi) {
-          final mid = (lo + hi) &gt;&gt; 1;
-          if (changes[mid].time &lt;= time) {
-            res = mid;
-            lo = mid + 1;
-          } else {
-            hi = mid - 1;
-          }
-        }
-        if (res != -1) {
-          value = changes[res].value;
-        }
-      }
+      final value = fstValues[handle.handle - 1];
 
       signals[signalId] = {
         &#39;value&#39;: value ?? &#39;x&#39;,
@@ -133,6 +101,42 @@ binary search. Returns a JSON object:</p>
     }
   }
 
+  &#47;&#47; Signals recorded in memory: in-memory binary search.
+  for (final entry in _signalData.entries) {
+    final signalId = entry.key;
+    if (_isFstSignal(signalId)) {
+      continue;
+    }
+    final changes = entry.value;
+    final metadata = _signalMetadata[signalId];
+
+    &#47;&#47; Binary search for value at-or-before time
+    String? value;
+    if (changes.isNotEmpty) {
+      var lo = 0;
+      var hi = changes.length - 1;
+      var res = -1;
+      while (lo &lt;= hi) {
+        final mid = (lo + hi) &gt;&gt; 1;
+        if (changes[mid].time &lt;= time) {
+          res = mid;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+      if (res != -1) {
+        value = changes[res].value;
+      }
+    }
+
+    signals[signalId] = {
+      &#39;value&#39;: value ?? &#39;x&#39;,
+      &#39;name&#39;: metadata?.name ?? signalId.split(&#39;&#47;&#39;).last,
+      &#39;width&#39;: metadata?.width ?? 1,
+      if (metadata?.direction != null) &#39;direction&#39;: metadata!.direction,
+    };
+  }
   return jsonEncode({&#39;time&#39;: time, &#39;signals&#39;: signals});
 }</code></pre>
 </section>

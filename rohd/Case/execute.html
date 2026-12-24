@@ -95,7 +95,11 @@ void execute(Set&lt;Logic&gt;? drivenSignals, [void Function(Logic)? guard]) {
     }
   }
 
-  final expressionValue = driverValue(expression);
+  final expressionReader = _expressionReader ??= driverReader(expression);
+  final itemReaders =
+      _itemReaders ??= [for (final item in items) driverReader(item.value)];
+
+  final expressionValue = expressionReader.value;
   if (!exactMatch &amp;&amp; !expressionValue.isValid) {
     &#47;&#47; if expression has X or Z, then propagate X&#39;s!
     driveX(drivenSignals);
@@ -104,8 +108,9 @@ void execute(Set&lt;Logic&gt;? drivenSignals, [void Function(Logic)? guard]) {
 
   CaseItem? foundMatch;
 
-  for (final item in items) {
-    final itemValue = driverValue(item.value);
+  for (var i = 0; i &lt; items.length; i++) {
+    final item = items[i];
+    final itemValue = itemReaders[i].value;
     if (!exactMatch &amp;&amp; !isMatchableItemValue(item, itemValue)) {
       driveX(drivenSignals);
       return;

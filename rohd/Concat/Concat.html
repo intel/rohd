@@ -117,10 +117,15 @@
     out = addOutput(_out, width: outputWidth);
 
     _execute(); &#47;&#47; for initial values
+    var offset = 0;
     for (final concatInput in _concatInputs) {
+      final inputOffset = offset;
       concatInput.glitch.listen((args) {
-        _execute();
+        &#47;&#47; only this input&#39;s bits of the output change
+        _value = _value.withSet(inputOffset, args.newValue);
+        out.put(_value);
       });
+      offset += concatInput.width;
     }
   }
 

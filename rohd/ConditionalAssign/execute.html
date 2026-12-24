@@ -93,7 +93,7 @@ void execute(Set&lt;Logic&gt;? drivenSignals,
     guard(driver);
   }
 
-  final currentValue = driverValue(driver);
+  final currentValue = (_driverReader ??= driverReader(driver)).value;
 
   try {
     _receiverOutput.put(currentValue);

@@ -94,13 +94,18 @@ void execute(Set&lt;Logic&gt;? drivenSignals, [void Function(Logic)? guard]) {
     }
   }
 
-  for (final iff in iffs) {
-    if (driverValue(iff.condition) == LogicValue.one) {
+  final conditionReaders = _conditionReaders ??= [
+    for (final iff in iffs) driverReader(iff.condition)
+  ];
+  for (var i = 0; i &lt; iffs.length; i++) {
+    final iff = iffs[i];
+    final conditionValue = conditionReaders[i].value;
+    if (conditionValue == LogicValue.one) {
       for (final conditional in iff.then) {
         conditional.execute(drivenSignals, guard);
       }
       break;
-    } else if (driverValue(iff.condition) != LogicValue.zero) {
+    } else if (conditionValue != LogicValue.zero) {
       &#47;&#47; x and z propagation
       driveX(drivenSignals);
       break;

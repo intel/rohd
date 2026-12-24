@@ -114,7 +114,7 @@
 
     List&lt;Map&lt;String, dynamic&gt;&gt; filteredData;
 
-    if (isFstBacked) {
+    if (_isFstSignal(signalId)) {
       filteredData = _queryFstSignal(
         signalId,
         startTime,

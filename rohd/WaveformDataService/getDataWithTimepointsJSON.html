@@ -95,7 +95,7 @@ timepoint. Only data points after each signal's timepoint are returned.</p>
 
     List&lt;Map&lt;String, dynamic&gt;&gt; filteredData;
 
-    if (isFstBacked) {
+    if (_isFstSignal(signalId)) {
       &#47;&#47; sinceTime is exclusive (&gt; not &gt;=), so use sinceTime + 1 as start.
       filteredData = _queryFstSignal(
         signalId,

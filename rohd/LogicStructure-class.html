@@ -522,6 +522,19 @@ one exists.  Otherwise, this is the same as <a href="../rohd/LogicStructure/name
 
 </dd>
 
+        <dt id="valueIdentity" class="property">
+  <span class="name"><a href="../rohd/LogicStructure/valueIdentity.html">valueIdentity</a></span>
+  <span class="signature">&#8594; <a href="https://api.flutter.dev/flutter/dart-core/Object-class.html">Object</a></span>
+  
+
+</dt>
+<dd>
+  An object shared by every <a href="../rohd/Logic-class.html">Logic</a> that always has the same value as this
+one, such as signals joined by a connection.
+  <div class="features"><span class="feature">no setter</span></div>
+
+</dd>
+
         <dt id="width" class="property">
   <span class="name"><a href="../rohd/LogicStructure/width.html">width</a></span>
   <span class="signature">&#8594; <a href="https://api.flutter.dev/flutter/dart-core/int-class.html">int</a></span>
@@ -554,6 +567,21 @@ one exists.  Otherwise, this is the same as <a href="../rohd/LogicStructure/name
   Calculates the absolute value of a signal, assuming that the
 number is a two's complement.
   <div class="features"><span class="feature">override</span></div>
+
+</dd>
+
+        <dt id="addChangedCallback" class="callable">
+  <span class="name"><a href="../rohd/LogicStructure/addChangedCallback.html">addChangedCallback</a></span><span class="signature">(<wbr><span class="parameter" id="addChangedCallback-param-callback"><span class="type-annotation">void</span> <span class="parameter-name">callback</span>()</span>)
+    <span class="returntype parameter">&#8594; void</span>
+  </span>
+  
+
+</dt>
+<dd>
+  Calls <code>callback</code> at the end of each <a href="../rohd/Simulator-class.html">Simulator</a> tick in which the value
+of this <a href="../rohd/Logic-class.html">Logic</a> has changed, when <a href="../rohd/LogicStructure/changed.html">changed</a> would emit, but without
+creating an event.
+  
 
 </dd>
 

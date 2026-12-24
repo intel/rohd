@@ -86,7 +86,7 @@ snapshot VM-service extensions.</p>
   if (signalId == null) {
     throw StateError(&#39;Signal is not tracked by waveform data.&#39;);
   }
-  if (isFstBacked) {
+  if (_isFstSignal(signalId)) {
     return WaveformSignalValue(
       time: requestedTime,
       value: _getValueAtTimeFst(signalId, requestedTime) ?? &#39;x&#39;,

@@ -64,7 +64,7 @@
     <h2>Constructors</h2>
     <dl class="constructor-summary-list">
         <dt id="FstWriterConfig.new" class="callable">
-          <span class="name"><a href="../rohd/FstWriterConfig/FstWriterConfig.html">FstWriterConfig</a></span><span class="signature">({<span class="parameter" id="param-compressionLevel"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/int-class.html">int</a></span> <span class="parameter-name">compressionLevel</span> = <span class="default-value">4</span>, </span><span class="parameter" id="param-version"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a></span> <span class="parameter-name">version</span> = <span class="default-value">&#39;ROHD FST Writer&#39;</span>, </span><span class="parameter" id="param-fileType"><span class="type-annotation"><a href="../rohd/FstFileType.html">FstFileType</a></span> <span class="parameter-name">fileType</span> = <span class="default-value">FstFileType.verilog</span>, </span><span class="parameter" id="param-maxChangesPerBlock"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/int-class.html">int</a></span> <span class="parameter-name">maxChangesPerBlock</span> = <span class="default-value">defaultMaxChangesPerBlock</span></span>})</span>
+          <span class="name"><a href="../rohd/FstWriterConfig/FstWriterConfig.html">FstWriterConfig</a></span><span class="signature">({<span class="parameter" id="param-compressionLevel"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/int-class.html">int</a></span> <span class="parameter-name">compressionLevel</span> = <span class="default-value">4</span>, </span><span class="parameter" id="param-version"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a></span> <span class="parameter-name">version</span> = <span class="default-value">&#39;ROHD FST Writer&#39;</span>, </span><span class="parameter" id="param-fileType"><span class="type-annotation"><a href="../rohd/FstFileType.html">FstFileType</a></span> <span class="parameter-name">fileType</span> = <span class="default-value">FstFileType.verilog</span>, </span><span class="parameter" id="param-maxChangesPerBlock"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/int-class.html">int</a>?</span> <span class="parameter-name">maxChangesPerBlock</span></span>})</span>
         </dt>
         <dd>
           Creates configuration for the FST writer.
@@ -78,6 +78,18 @@
       id="instance-properties">
     <h2>Properties</h2>
     <dl class="properties">
+        <dt id="adaptiveBlockSize" class="property">
+  <span class="name"><a href="../rohd/FstWriterConfig/adaptiveBlockSize.html">adaptiveBlockSize</a></span>
+  <span class="signature">&#8594; <a href="https://api.flutter.dev/flutter/dart-core/bool-class.html">bool</a></span>
+  
+
+</dt>
+<dd>
+  Whether the block limit grows with the number of declared signals.
+  <div class="features"><span class="feature">final</span></div>
+
+</dd>
+
         <dt id="compressionLevel" class="property">
   <span class="name"><a href="../rohd/FstWriterConfig/compressionLevel.html">compressionLevel</a></span>
   <span class="signature">&#8594; <a href="https://api.flutter.dev/flutter/dart-core/int-class.html">int</a></span>
@@ -218,6 +230,19 @@ single block at <a href="../rohd/FstWriter/finish.html">FstWriter.finish</a>.
   <section class="summary offset-anchor" id="constants">
     <h2>Constants</h2>
     <dl class="properties">
+        <dt id="defaultChangesPerSignalPerBlock" class="constant">
+    <span class="name "><a href="../rohd/FstWriterConfig/defaultChangesPerSignalPerBlock-constant.html">defaultChangesPerSignalPerBlock</a></span>
+  <span class="signature">&#8594; const <a href="https://api.flutter.dev/flutter/dart-core/int-class.html">int</a></span>
+  
+
+</dt>
+<dd>
+  Default number of buffered value changes per declared signal before an
+adaptive block limit auto-flushes.
+  
+
+</dd>
+
         <dt id="defaultMaxChangesPerBlock" class="constant">
     <span class="name "><a href="../rohd/FstWriterConfig/defaultMaxChangesPerBlock-constant.html">defaultMaxChangesPerBlock</a></span>
   <span class="signature">&#8594; const <a href="https://api.flutter.dev/flutter/dart-core/int-class.html">int</a></span>
@@ -225,8 +250,8 @@ single block at <a href="../rohd/FstWriter/finish.html">FstWriter.finish</a>.
 
 </dt>
 <dd>
-  Default number of value changes to buffer before auto-flushing a VcData
-block to disk.
+  Default minimum number of value changes to buffer before auto-flushing a
+VcData block to disk.
   
 
 </dd>

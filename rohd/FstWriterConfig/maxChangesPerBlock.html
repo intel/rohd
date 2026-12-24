@@ -66,9 +66,14 @@
 a VcData block to disk. Set to 0 to disable auto-flush and write a
 single block at <a href="../../rohd/FstWriter/finish.html">FstWriter.finish</a>.</p>
 <p>When non-zero, <a href="../../rohd/FstWriter/emitValueChange.html">FstWriter.emitValueChange</a> automatically calls
-<a href="../../rohd/FstWriter/flushBlock.html">FstWriter.flushBlock</a> once the buffer reaches this threshold.
+<a href="../../rohd/FstWriter/flushBlock.html">FstWriter.flushBlock</a> once the buffer reaches the block limit.
 This bounds memory usage and makes historical data available on
 disk for read-back.</p>
+<p>When omitted, this is <a href="../../rohd/FstWriterConfig/defaultMaxChangesPerBlock-constant.html">defaultMaxChangesPerBlock</a> and
+<a href="../../rohd/FstWriterConfig/adaptiveBlockSize.html">adaptiveBlockSize</a> is <code>true</code>; the writer then uses the larger of this
+value and <a href="../../rohd/FstWriterConfig/defaultChangesPerSignalPerBlock-constant.html">defaultChangesPerSignalPerBlock</a> changes per declared signal.
+An explicit value is used as the exact limit. See
+<a href="../../rohd/FstWriter/blockChangeLimit.html">FstWriter.blockChangeLimit</a>.</p>
 </section>
 
       

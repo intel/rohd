@@ -102,19 +102,30 @@ String inlineVerilog(Map&lt;String, String&gt; inputs) {
     return a;
   }
 
+  &#47;&#47; SystemVerilog cannot select from a part-select, such as a field of an
+  &#47;&#47; array element, so select from the signal it was taken from instead.
+  var base = a;
+  var offset = 0;
+  final partSelect = _partSelectRegex.firstMatch(a);
+  if (partSelect != null) {
+    base = partSelect.group(1)!;
+    offset = int.parse(partSelect.group(3)!);
+  }
+
   &#47;&#47; SystemVerilog doesn&#39;t allow reverse-order select to reverse a bus,
   &#47;&#47; so do it manually
   if (startIndex &gt; endIndex) {
     final concatContents = List.generate(
       startIndex - endIndex + 1,
-      (i) =&gt; &#39;$a[${endIndex + i}]&#39;,
+      (i) =&gt; &#39;$base[${offset + endIndex + i}]&#39;,
     ).join(&#39;,&#39;);
     return &#39;{$concatContents}&#39;;
   }
 
-  final sliceString =
-      startIndex == endIndex ? &#39;[$startIndex]&#39; : &#39;[$endIndex:$startIndex]&#39;;
-  return &#39;$a$sliceString&#39;;
+  final low = offset + startIndex;
+  final high = offset + endIndex;
+  final sliceString = low == high ? &#39;[$low]&#39; : &#39;[$high:$low]&#39;;
+  return &#39;$base$sliceString&#39;;
 }</code></pre>
 </section>
 

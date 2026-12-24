@@ -78,7 +78,9 @@ in the generated SystemVerilog.</p>
   this.endIndex, {
   super.name = &#39;bussubset&#39;,
 })  : _isNet = bus.isNet,
-      _source = bus {
+      _source = bus,
+      _lowIndex = min(startIndex, endIndex),
+      _highIndexExclusive = max(startIndex, endIndex) + 1 {
   &#47;&#47; If a converted index value is still -ve then it&#39;s an Index out of bounds
   &#47;&#47; on a Logic Bus
   if (startIndex &lt; 0 || endIndex &lt; 0) {

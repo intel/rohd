@@ -92,6 +92,19 @@ writer.finish();
       id="instance-properties">
     <h2>Properties</h2>
     <dl class="properties">
+        <dt id="blockChangeLimit" class="property">
+  <span class="name"><a href="../rohd/FstWriter/blockChangeLimit.html">blockChangeLimit</a></span>
+  <span class="signature">&#8594; <a href="https://api.flutter.dev/flutter/dart-core/int-class.html">int</a></span>
+  
+
+</dt>
+<dd>
+  The number of buffered value changes that triggers an automatic
+<a href="../rohd/FstWriter/flushBlock.html">flushBlock</a>, or 0 when auto-flush is disabled.
+  <div class="features"><span class="feature">no setter</span></div>
+
+</dd>
+
         <dt id="blockIndex" class="property">
   <span class="name"><a href="../rohd/FstWriter/blockIndex.html">blockIndex</a></span>
   <span class="signature">&#8594; <a href="https://api.flutter.dev/flutter/dart-core/List-class.html">List</a><span class="signature">&lt;<wbr><span class="type-parameter"><a href="../rohd/FstBlockIndex-class.html">FstBlockIndex</a></span>&gt;</span></span>
@@ -221,6 +234,20 @@ writer.finish();
       id="instance-methods">
     <h2>Methods</h2>
     <dl class="callables">
+        <dt id="declareAlias" class="callable">
+  <span class="name"><a href="../rohd/FstWriter/declareAlias.html">declareAlias</a></span><span class="signature">(<wbr><span class="parameter" id="declareAlias-param-name"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a></span> <span class="parameter-name">name</span>, </span><span class="parameter" id="declareAlias-param-handle"><span class="type-annotation"><a href="../rohd/FstSignalHandle-class.html">FstSignalHandle</a></span> <span class="parameter-name">handle</span>, {</span><span class="parameter" id="declareAlias-param-direction"><span class="type-annotation"><a href="../rohd/FstVarDirection.html">FstVarDirection</a></span> <span class="parameter-name">direction</span> = <span class="default-value">FstVarDirection.implicit</span></span>})
+    <span class="returntype parameter">&#8594; <a href="../rohd/FstSignalHandle-class.html">FstSignalHandle</a></span>
+  </span>
+  
+
+</dt>
+<dd>
+  Declares <code>name</code> as another name for the signal of <code>handle</code>, so that it
+shares that signal's value changes.
+  
+
+</dd>
+
         <dt id="declareSignal" class="callable">
   <span class="name"><a href="../rohd/FstWriter/declareSignal.html">declareSignal</a></span><span class="signature">(<wbr><span class="parameter" id="declareSignal-param-name"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a></span> <span class="parameter-name">name</span>, </span><span class="parameter" id="declareSignal-param-width"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/int-class.html">int</a></span> <span class="parameter-name">width</span>, {</span><span class="parameter" id="declareSignal-param-varType"><span class="type-annotation"><a href="../rohd/FstVarType.html">FstVarType</a></span> <span class="parameter-name">varType</span> = <span class="default-value">FstVarType.wire</span>, </span><span class="parameter" id="declareSignal-param-direction"><span class="type-annotation"><a href="../rohd/FstVarDirection.html">FstVarDirection</a></span> <span class="parameter-name">direction</span> = <span class="default-value">FstVarDirection.implicit</span></span>})
     <span class="returntype parameter">&#8594; <a href="../rohd/FstSignalHandle-class.html">FstSignalHandle</a></span>
