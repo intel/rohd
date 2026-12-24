@@ -103,7 +103,19 @@ class Logic {
 
   /// The reason why a signal is unassignable, if provided when
   /// [makeUnassignable] is set.
-  String? _unassignableReason;
+  String? get _unassignableReason =>
+      _unassignableReasonBuilder?.call() ?? _unassignableReasonText;
+  set _unassignableReason(String? reason) {
+    _unassignableReasonText = reason;
+    _unassignableReasonBuilder = null;
+  }
+
+  /// The reason provided to [makeUnassignable], if any.
+  String? _unassignableReasonText;
+
+  /// Builds the reason this signal is unassignable only when it is reported,
+  /// since describing signals is costly.
+  String Function()? _unassignableReasonBuilder;
 
   /// Makes it so that this signal cannot be assigned by any full (`<=`) or
   /// conditional (`<`) assignment.
@@ -169,6 +181,15 @@ class Logic {
   Stream<LogicValueChanged> get changed {
     _resolveDriver(this);
     return _wire.changed;
+  }
+
+  /// Calls [callback] at the end of each [Simulator] tick in which the value
+  /// of this [Logic] has changed, when [changed] would emit, but without
+  /// creating an event.
+  @internal
+  void addChangedCallback(void Function() callback) {
+    _resolveDriver(this);
+    _wire._addChangedCallback(callback);
   }
 
   /// A [Stream] of [LogicValueChanged] events which triggers at most once
@@ -519,9 +540,10 @@ class Logic {
     if (other is! LogicNet) {
       other._wire._assertCanAdopt(_wire, signalName: name);
     }
-    makeUnassignable(reason: '$this is connected to $other.');
+    _unassignable = true;
+    _unassignableReasonBuilder = () => '$this is connected to $other.';
 
-    if (other is LogicNet) {
+    if (other is LogicNet || other._isSharedSlice) {
       put(other.value);
       other.glitch.listen((args) {
         put(other.value);
@@ -919,6 +941,11 @@ class Logic {
   // ignore: avoid_returning_this
   Logic get packed => this;
 
+  /// An object shared by every [Logic] that always has the same value as this
+  /// one, such as signals joined by a connection.
+  @internal
+  Object get valueIdentity => _wire;
+
   /// Accesses a subset of this signal from [startIndex] to [endIndex],
   /// both inclusive.
   ///
@@ -938,6 +965,10 @@ class Logic {
   /// ```
   ///
   /// If [isNet], then the result will also be a net.
+  ///
+  /// Repeated requests for the same range return the same signal, except on
+  /// nets and output or inOut ports, or once that signal has become an element
+  /// of a [LogicStructure]; then each request creates a new one.
   Logic slice(int endIndex, int startIndex) {
     // Given start and end index, if either of them are seen to be -ve index
     // value(s) then convert them to a +ve index value(s)
@@ -958,9 +989,34 @@ class Logic {
       );
     }
 
-    // Create a new bus subset
-    return BusSubset(this, modifiedStartIndex, modifiedEndIndex).subset;
+    // Output and inOut ports are the same object inside and outside their
+    // module, so a reused slice could cross the module boundary.
+    if (isNet || isOutput || isInOut) {
+      return BusSubset(this, modifiedStartIndex, modifiedEndIndex).subset;
+    }
+
+    final key = (modifiedStartIndex, modifiedEndIndex);
+    final cached = _slices[key];
+    // A structure member cannot join another structure, so only reuse a slice
+    // that has not been adopted into one.
+    if (cached != null && cached.parentStructure == null) {
+      return cached;
+    }
+    return _slices[key] = BusSubset(this, modifiedStartIndex, modifiedEndIndex)
+        .subset
+      .._isSharedSlice = true;
   }
+
+  /// Slices of this signal by `(startIndex, endIndex)`, reused so that
+  /// repeated requests for the same range share one [BusSubset].
+  late final Map<(int, int), Logic> _slices = {};
+
+  /// Whether this is a slice shared by every request for its range.
+  ///
+  /// Connecting merges the driver's wire with the receiver's, including
+  /// constraints such as those of a [LogicEnum], so a shared slice instead
+  /// drives its receivers by value to keep them from affecting its other users.
+  bool _isSharedSlice = false;
 
   static LogicValue? _constantFillValueOf(Logic logic) {
     if (logic is! Const || logic.width == 0) {
@@ -1004,6 +1060,9 @@ class Logic {
   /// ```
   ///
   /// If [isNet], then the result will also be a net.
+  ///
+  /// Repeated requests for the same range return the same signal, as for
+  /// [slice].
   Logic getRange(int startIndex, [int? endIndex]) {
     endIndex ??= width;
     if (endIndex == startIndex) {

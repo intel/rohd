@@ -15,6 +15,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:meta/meta.dart';
+
 import 'package:rohd/src/fst/fst_writer.dart';
 
 /// A value change record decoded from an FST VcData block.
@@ -431,104 +433,9 @@ class FstBlockReader {
     List<int> timeTable, {
     int? startTime,
     int? endTime,
-  }) {
-    if (data.isEmpty) {
-      return [];
-    }
-
-    final changes = <FstValueChange>[];
-    var offset = 0;
-    var timeIdx = 0;
-
-    while (offset < data.length) {
-      if (sig.width == 1 && !sig.isReal) {
-        // 1-bit signal
-        final (vli, newOffset) = _decodeVarintFromBytes(data, offset);
-        offset = newOffset;
-
-        String value;
-        int timeDelta;
-        if ((vli & 1) == 0) {
-          value = ((vli >> 1) & 1) == 0 ? '0' : '1';
-          timeDelta = vli >> 2;
-        } else {
-          const rcvChars = 'xzhuwl-?';
-          final rcvIdx = (vli >> 1) & 7;
-          value = rcvIdx < rcvChars.length ? rcvChars[rcvIdx] : 'x';
-          timeDelta = vli >> 4;
-        }
-        timeIdx += timeDelta;
-        if (timeIdx < timeTable.length) {
-          final t = timeTable[timeIdx];
-          if ((startTime == null || t >= startTime) &&
-              (endTime == null || t <= endTime)) {
-            changes.add(FstValueChange(t, value));
-          }
-        }
-      } else if (sig.isReal) {
-        // Real signal
-        final (vli, newOffset) = _decodeVarintFromBytes(data, offset);
-        offset = newOffset;
-        final timeDelta = vli >> 1;
-        timeIdx += timeDelta;
-
-        if (offset + 8 <= data.length) {
-          final bd = ByteData.sublistView(data, offset, offset + 8);
-          final d = bd.getFloat64(0, Endian.little);
-          offset += 8;
-          if (timeIdx < timeTable.length) {
-            final t = timeTable[timeIdx];
-            if ((startTime == null || t >= startTime) &&
-                (endTime == null || t <= endTime)) {
-              changes.add(FstValueChange(t, d.toString()));
-            }
-          }
-        } else {
-          break;
-        }
-      } else {
-        // Multi-bit signal
-        final (vli, newOffset) = _decodeVarintFromBytes(data, offset);
-        offset = newOffset;
-        final timeDelta = vli >> 1;
-        final is4State = (vli & 1) == 1;
-        timeIdx += timeDelta;
-
-        String value;
-        if (!is4State) {
-          final byteCount = (sig.width + 7) ~/ 8;
-          if (offset + byteCount > data.length) {
-            break;
-          }
-          final buf = StringBuffer();
-          for (var i = 0; i < sig.width; i++) {
-            final byteIdx = i ~/ 8;
-            final bitIdx = 7 - (i % 8);
-            final bit = (data[offset + byteIdx] >> bitIdx) & 1;
-            buf.write(bit == 0 ? '0' : '1');
-          }
-          value = buf.toString();
-          offset += byteCount;
-        } else {
-          if (offset + sig.width > data.length) {
-            break;
-          }
-          value = String.fromCharCodes(data, offset, offset + sig.width);
-          offset += sig.width;
-        }
-
-        if (timeIdx < timeTable.length) {
-          final t = timeTable[timeIdx];
-          if ((startTime == null || t >= startTime) &&
-              (endTime == null || t <= endTime)) {
-            changes.add(FstValueChange(t, value));
-          }
-        }
-      }
-    }
-
-    return changes;
-  }
+  }) =>
+      decodeFstSignalChanges(data, sig, timeTable,
+          startTime: startTime, endTime: endTime);
 
   // ─────────────── Low-level I/O helpers ───────────────
 
@@ -604,4 +511,116 @@ class _SignalLoc {
   final int length;
 
   const _SignalLoc(this.offset, this.length);
+}
+
+/// Decodes the value changes of [sig] from its uncompressed data stream,
+/// whose time deltas index [timeTable], keeping those from [startTime] to
+/// [endTime].
+@internal
+List<FstValueChange> decodeFstSignalChanges(
+  Uint8List data,
+  FstSignalInfo sig,
+  List<int> timeTable, {
+  int? startTime,
+  int? endTime,
+}) {
+  if (data.isEmpty) {
+    return [];
+  }
+
+  final changes = <FstValueChange>[];
+  var offset = 0;
+  var timeIdx = 0;
+
+  while (offset < data.length) {
+    if (sig.width == 1 && !sig.isReal) {
+      // 1-bit signal
+      final (vli, newOffset) =
+          FstBlockReader._decodeVarintFromBytes(data, offset);
+      offset = newOffset;
+
+      String value;
+      int timeDelta;
+      if ((vli & 1) == 0) {
+        value = ((vli >> 1) & 1) == 0 ? '0' : '1';
+        timeDelta = vli >> 2;
+      } else {
+        const rcvChars = 'xzhuwl-?';
+        final rcvIdx = (vli >> 1) & 7;
+        value = rcvIdx < rcvChars.length ? rcvChars[rcvIdx] : 'x';
+        timeDelta = vli >> 4;
+      }
+      timeIdx += timeDelta;
+      if (timeIdx < timeTable.length) {
+        final t = timeTable[timeIdx];
+        if ((startTime == null || t >= startTime) &&
+            (endTime == null || t <= endTime)) {
+          changes.add(FstValueChange(t, value));
+        }
+      }
+    } else if (sig.isReal) {
+      // Real signal
+      final (vli, newOffset) =
+          FstBlockReader._decodeVarintFromBytes(data, offset);
+      offset = newOffset;
+      final timeDelta = vli >> 1;
+      timeIdx += timeDelta;
+
+      if (offset + 8 <= data.length) {
+        final bd = ByteData.sublistView(data, offset, offset + 8);
+        final d = bd.getFloat64(0, Endian.little);
+        offset += 8;
+        if (timeIdx < timeTable.length) {
+          final t = timeTable[timeIdx];
+          if ((startTime == null || t >= startTime) &&
+              (endTime == null || t <= endTime)) {
+            changes.add(FstValueChange(t, d.toString()));
+          }
+        }
+      } else {
+        break;
+      }
+    } else {
+      // Multi-bit signal
+      final (vli, newOffset) =
+          FstBlockReader._decodeVarintFromBytes(data, offset);
+      offset = newOffset;
+      final timeDelta = vli >> 1;
+      final is4State = (vli & 1) == 1;
+      timeIdx += timeDelta;
+
+      String value;
+      if (!is4State) {
+        final byteCount = (sig.width + 7) ~/ 8;
+        if (offset + byteCount > data.length) {
+          break;
+        }
+        final buf = StringBuffer();
+        for (var i = 0; i < sig.width; i++) {
+          final byteIdx = i ~/ 8;
+          final bitIdx = 7 - (i % 8);
+          final bit = (data[offset + byteIdx] >> bitIdx) & 1;
+          buf.write(bit == 0 ? '0' : '1');
+        }
+        value = buf.toString();
+        offset += byteCount;
+      } else {
+        if (offset + sig.width > data.length) {
+          break;
+        }
+        value = String.fromCharCodes(data, offset, offset + sig.width);
+        offset += sig.width;
+      }
+
+      if (timeIdx < timeTable.length) {
+        final t = timeTable[timeIdx];
+        if ((startTime == null || t >= startTime) &&
+            (endTime == null || t <= endTime)) {
+          changes.add(FstValueChange(t, value));
+        }
+      }
+    }
+  }
+
+  return changes;
 }

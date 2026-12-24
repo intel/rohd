@@ -562,6 +562,61 @@ class SystemVerilogSynthModuleDefinition extends SynthModuleDefinition {
       }
 
       final removedAssignments = <SynthAssignment>{};
+
+      // Assignments by each resolved signal they read or write, and the
+      // submodule instantiations whose port mappings use each resolved signal,
+      // so an aggregate is not dropped while its elements are used elsewhere.
+      final assignmentsByResolved = <SynthLogic, Set<SynthAssignment>>{};
+      for (final assignment in assignments) {
+        for (final end in [assignment.src, assignment.dst]) {
+          assignmentsByResolved
+              .putIfAbsent(end.resolved, () => {})
+              .add(assignment);
+        }
+      }
+      final mappingUsers = <SynthLogic, Set<SynthSubModuleInstantiation>>{};
+      for (final instantiation in subModuleInstantiations) {
+        for (final mapped in [
+          ...instantiation.inputMapping.values,
+          ...instantiation.outputMapping.values,
+          ...instantiation.inOutMapping.values,
+        ]) {
+          mappingUsers
+              .putIfAbsent(mapped.resolved, () => {})
+              .add(instantiation);
+        }
+      }
+
+      // The single whole-signal assignment driving [element], if that is the
+      // only assignment referencing it.
+      SynthAssignment? soleCopyInto(SynthLogic element) {
+        final referencing = assignmentsByResolved[element];
+        if (referencing == null || referencing.length != 1) {
+          return null;
+        }
+        final assignment = referencing.single;
+        return assignment is! PartialSynthAssignment &&
+                assignment is! RangeSynthAssignment &&
+                assignment.dst.resolved == element
+            ? assignment
+            : null;
+      }
+
+      // The non-net [BusSubset] output that [element] is, or that it copies
+      // through its sole connecting assignment.
+      SynthLogic? subsetOutputOf(SynthLogic? element) {
+        if (element == null) {
+          return null;
+        }
+        if (logicSubsets.containsKey(element)) {
+          return element;
+        }
+        final source = soleCopyInto(element)?.src.resolved;
+        return source != null && logicSubsets.containsKey(source)
+            ? source
+            : null;
+      }
+
       for (final aggEntry in aggregatePortUse.entries) {
         final agg = aggEntry.key;
         final use = aggEntry.value;
@@ -607,22 +662,51 @@ class SystemVerilogSynthModuleDefinition extends SynthModuleDefinition {
             aggregateLogic.dimensions.length == 1 &&
             aggregateLogic.elementWidth == 1 &&
             aggregateLogic.numUnpackedDimensions == 0;
-        final packedSubsetSource = isPackedBitArray
+        final subsetOutputs = isPackedBitArray
+            ? elementLogics.map(subsetOutputOf).toList()
+            : null;
+        final packedSubsetSource = subsetOutputs != null
             ? packedLogicSubsetSource(
-                elementLogics,
+                subsetOutputs,
                 logicSubsets,
                 expectedWidth: agg.width,
               )
             : null;
+
+        // Each element must be used only by its own slice or as the
+        // destination of its own copy; the copies are removed with the
+        // aggregate.  Slices into a different signal stay for its other users.
+        bool usedOnlyByCollapse(SynthLogic? element) {
+          if (element == null) {
+            return false;
+          }
+          final copy = soleCopyInto(element);
+          final referencing = assignmentsByResolved[element] ?? const {};
+          return (referencing.isEmpty || copy != null) &&
+              (mappingUsers[element] ?? const {})
+                  .every(packedSubsetSource!.subsets.contains);
+        }
+
         if (packedSubsetSource != null &&
-            use.instantiation.inputMapping.containsKey(use.portName)) {
+            use.instantiation.inputMapping.containsKey(use.portName) &&
+            elementLogics.every(usedOnlyByCollapse)) {
           use.instantiation.setInputMapping(
             use.portName,
             packedSubsetSource.source,
             replace: true,
           );
-          for (final subset in packedSubsetSource.subsets) {
-            subset.clearInstantiation();
+          final aggregateElements = elementLogics.toSet();
+          for (final view in [
+            for (final output in subsetOutputs!) ...logicSubsets[output]!,
+          ]) {
+            if (aggregateElements.contains(view.subset)) {
+              view.inst.clearInstantiation();
+            }
+          }
+          for (final element in elementLogics.nonNulls) {
+            if (soleCopyInto(element) case final copy?) {
+              removedAssignments.add(copy);
+            }
           }
           agg.clearDeclaration();
           internalSignals.remove(agg);

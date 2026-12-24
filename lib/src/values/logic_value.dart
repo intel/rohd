@@ -113,7 +113,9 @@ abstract class LogicValue implements Comparable<LogicValue> {
   ///
   /// [width] must be greater than or equal to 0.  [fill] must be 1 bit.
   static LogicValue filled(int width, LogicValue fill) =>
-      _FilledLogicValue(fill._enum, width);
+      (width == 1 && fill.width == 1 && fill is _FilledLogicValue)
+          ? fill
+          : _FilledLogicValue(fill._enum, width);
 
   /// Gets the [_LogicValueEnum] for single-bit [LogicValue]s.
   _LogicValueEnum get _enum {
@@ -121,6 +123,10 @@ abstract class LogicValue implements Comparable<LogicValue> {
       throw Exception(
         'Cannot convert value of width $width to a single bit value.',
       );
+    }
+    final self = this;
+    if (self is _FilledLogicValue) {
+      return self._value;
     }
     return this == LogicValue.one
         ? _LogicValueEnum.one
@@ -436,25 +442,6 @@ abstract class LogicValue implements Comparable<LogicValue> {
   /// Returns `_invalid` in the form of an [int].
   int get _intInvalid;
 
-  /// Returns true if bits in [x] are all 0
-  static bool _bigIntIs0(BigInt x, int width) =>
-      (x & _BigLogicValue._maskOfWidth(width)) == BigInt.zero;
-
-  /// Returns true if bits in [x] are all 1
-  static bool _bigIntIs1s(BigInt x, int width) =>
-      (x & _BigLogicValue._maskOfWidth(width)) ==
-      _BigLogicValue._maskOfWidth(width);
-
-  /// Returns true if bits in [x] are all 0
-  static bool _intIs0(int x, int width) =>
-      x & _SmallLogicValue._maskOfWidth(width) == 0;
-
-  /// Returns true if bits in [x] are all 1
-  static bool _intIs1s(int x, int width) =>
-      (x ^ _SmallLogicValue._maskOfWidth(width)) &
-          _SmallLogicValue._maskOfWidth(width) ==
-      0;
-
   /// Returns a [String] representing the `_value` to be used by implementations
   /// relying on `_value` and `_invalid`.
   static String _valueString(String stringRepresentation) =>
@@ -522,11 +509,14 @@ abstract class LogicValue implements Comparable<LogicValue> {
   ) {
     assert(width > INT_BITS, 'Should only be used for big values');
 
+    final mask = _BigLogicValue._maskOfWidth(width);
+    final maskedValue = value & mask;
+    final maskedInvalid = invalid & mask;
     return _filledIfPossible(
-          _bigIntIs1s(value, width),
-          _bigIntIs0(value, width),
-          _bigIntIs1s(invalid, width),
-          _bigIntIs0(invalid, width),
+          maskedValue == mask,
+          maskedValue == BigInt.zero,
+          maskedInvalid == mask,
+          maskedInvalid == BigInt.zero,
           width,
         ) ??
         _BigLogicValue(value, invalid, width);
@@ -543,11 +533,14 @@ abstract class LogicValue implements Comparable<LogicValue> {
   ) {
     assert(width <= INT_BITS, 'Should only be used for small values');
 
+    // Compare against zero: on the web, `&` yields unsigned results, so a
+    // masked value cannot be compared with the signed mask directly.
+    final mask = _SmallLogicValue._maskOfWidth(width);
     return _filledIfPossible(
-          _intIs1s(value, width),
-          _intIs0(value, width),
-          _intIs1s(invalid, width),
-          _intIs0(invalid, width),
+          (value ^ mask) & mask == 0,
+          value & mask == 0,
+          (invalid ^ mask) & mask == 0,
+          invalid & mask == 0,
           width,
         ) ??
         _SmallLogicValue(value, invalid, width);
@@ -582,6 +575,20 @@ abstract class LogicValue implements Comparable<LogicValue> {
   /// Returns true iff the width and all bits of `this` are equal to [other].
   @override
   bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    // The representations most values use, compared without packing.
+    final self = this;
+    if (self is _SmallLogicValue && other is _SmallLogicValue) {
+      return self.width == other.width &&
+          self._value == other._value &&
+          self._invalid == other._invalid;
+    }
+    if (self is _FilledLogicValue && other is _FilledLogicValue) {
+      return self.width == other.width &&
+          (self._value == other._value || self.width == 0);
+    }
     if (other is! LogicValue) {
       return false;
     }
@@ -1085,6 +1092,122 @@ abstract class LogicValue implements Comparable<LogicValue> {
 
   /// Returns the `i`th bit of this [LogicValue].  Performs no boundary checks.
   LogicValue _getIndex(int index);
+
+  /// Returns bit [index] without checking or wrapping it.
+  ///
+  /// For callers that validated [index] once in advance, such as [BusSubset].
+  @internal
+  LogicValue getIndexUnchecked(int index) => _getIndex(index);
+
+  /// Returns every bit of this value as `0`, `1`, `x` or `z`, most significant
+  /// first, like `toString(includeWidth: false)` but without building a
+  /// [LogicValue] per bit.
+  @internal
+  String toBinaryString() {
+    // Shaped values, such as typed arrays, delegate to their packed value.
+    final self = packed;
+    final codes = Uint8List(width);
+    if (self is _FilledLogicValue) {
+      codes.fillRange(0, width, _bitCodes[self._value.index]);
+    } else if (self is _SmallLogicValue) {
+      final value = self._value;
+      final invalid = self._invalid;
+      for (var bit = 0; bit < width; bit++) {
+        codes[width - 1 - bit] =
+            _bitCodes[((value >> bit) & 1) | (((invalid >> bit) & 1) << 1)];
+      }
+    } else if (self is _BigLogicValue) {
+      // Hex conversion of a BigInt is far faster than binary conversion.
+      final digits = (width + 3) >> 2;
+      final value = self._value.toRadixString(16).padLeft(digits, '0');
+      final invalid = self._invalid.toRadixString(16).padLeft(digits, '0');
+      for (var bit = 0; bit < width; bit++) {
+        final digit = digits - 1 - (bit >> 2);
+        final shift = bit & 3;
+        final valueBit = (_hexDigitValue(value.codeUnitAt(digit)) >> shift) & 1;
+        final invalidBit =
+            (_hexDigitValue(invalid.codeUnitAt(digit)) >> shift) & 1;
+        codes[width - 1 - bit] = _bitCodes[valueBit | (invalidBit << 1)];
+      }
+    } else {
+      for (var bit = 0; bit < width; bit++) {
+        codes[width - 1 - bit] = _getIndex(bit)._bitString().codeUnitAt(0);
+      }
+    }
+    return String.fromCharCodes(codes);
+  }
+
+  /// Returns this value with every bit that differs from [other] made `x`,
+  /// the output of a mux whose select is unknown.
+  @internal
+  LogicValue mergeUnknownSelect(LogicValue other) {
+    final left = packed;
+    final right = other.packed;
+    if (left.width != right.width) {
+      throw Exception('Widths must match, but found $this and $other');
+    }
+    if (left.width <= INT_BITS) {
+      final differ = (left._intValue ^ right._intValue) |
+          (left._intInvalid ^ right._intInvalid);
+      return _smallLogicValueOrFilled(
+          left._intValue & ~differ, left._intInvalid | differ, left.width);
+    }
+    final differ = (left._bigIntValue ^ right._bigIntValue) |
+        (left._bigIntInvalid ^ right._bigIntInvalid);
+    return _bigLogicValueOrFilled(
+        left._bigIntValue & ~differ, left._bigIntInvalid | differ, left.width);
+  }
+
+  /// Code units of `0`, `1`, `x` and `z`, indexed by a bit's value plus twice
+  /// its invalid flag.
+  static const List<int> _bitCodes = [0x30, 0x31, 0x78, 0x7a];
+
+  /// The value of the lowercase hexadecimal digit with code unit [code].
+  static int _hexDigitValue(int code) =>
+      code <= 0x39 ? code - 0x30 : code - 0x57;
+
+  /// Returns the bits from [startIndex] (inclusive) to [endIndex] (exclusive)
+  /// without checking or wrapping them.
+  ///
+  /// For callers that validated the range once in advance, such as
+  /// [BusSubset].
+  @internal
+  LogicValue getRangeUnchecked(int startIndex, int endIndex) =>
+      startIndex == 0 && endIndex == width
+          ? this
+          : _getRange(startIndex, endIndex);
+
+  /// Returns the lowest and highest bit indices at which `this` and [other]
+  /// differ, in value or validity, or `null` if they are equal.
+  ///
+  /// [other] must have the same [width].
+  @internal
+  (int, int)? differingBitSpan(LogicValue other) {
+    assert(other.width == width, 'Widths must match.');
+    if (width <= INT_BITS) {
+      final difference =
+          (_intValue ^ other._intValue) | (_intInvalid ^ other._intInvalid);
+      if (difference == 0) {
+        return null;
+      }
+      // a negative difference has its highest (sign) bit set
+      final lowestBit = difference & -difference;
+      return (
+        lowestBit < 0 ? INT_BITS - 1 : lowestBit.bitLength - 1,
+        difference < 0 ? INT_BITS - 1 : difference.bitLength - 1,
+      );
+    }
+
+    final difference = (_bigIntValue ^ other._bigIntValue) |
+        (_bigIntInvalid ^ other._bigIntInvalid);
+    if (difference == BigInt.zero) {
+      return null;
+    }
+    return (
+      (difference & -difference).bitLength - 1,
+      difference.bitLength - 1,
+    );
+  }
 
   /// Returns a new [LogicValue] with the order of all bits in the reverse order
   /// of this [LogicValue]
@@ -1806,11 +1929,30 @@ abstract class LogicValue implements Comparable<LogicValue> {
       );
     }
 
-    return [
-      getRange(startIndex + update.width, width),
-      update,
-      getRange(0, startIndex),
-    ].concat();
+    if (startIndex < 0) {
+      return [
+        getRange(startIndex + update.width, width),
+        update,
+        getRange(0, startIndex),
+      ].concat();
+    }
+
+    if (width <= INT_BITS) {
+      final updateMask =
+          _SmallLogicValue._maskOfWidth(update.width) << startIndex;
+      return _smallLogicValueOrFilled(
+        (_intValue & ~updateMask) | (update._intValue << startIndex),
+        (_intInvalid & ~updateMask) | (update._intInvalid << startIndex),
+        width,
+      );
+    }
+
+    final updateMask = _BigLogicValue._maskOfWidth(update.width) << startIndex;
+    return _bigLogicValueOrFilled(
+      (_bigIntValue & ~updateMask) | (update._bigIntValue << startIndex),
+      (_bigIntInvalid & ~updateMask) | (update._bigIntInvalid << startIndex),
+      width,
+    );
   }
 
   /// Checks if `this` is equal to [other], except ignoring bits of

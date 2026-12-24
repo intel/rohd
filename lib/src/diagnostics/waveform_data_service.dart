@@ -12,6 +12,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 
+import 'package:meta/meta.dart';
 import 'package:rohd/rohd.dart';
 import 'package:rohd/src/utilities/sanitizer.dart';
 import 'package:rohd/src/utilities/uniquifier.dart';
@@ -185,6 +186,11 @@ class WaveformDataService {
   /// Whether FST-backed disk storage is active.
   bool get isFstBacked => _fstQuery != null;
 
+  /// Whether [signalId]'s values are read from the FST file, rather than
+  /// recorded in memory because the file does not contain the signal.
+  bool _isFstSignal(String signalId) =>
+      _signalIdToFstHandle.containsKey(signalId);
+
   /// Attach an [FstWaveformQuery] for FST-backed waveform retrieval.
   ///
   /// When attached, [recordChange] stores data only in the writer's
@@ -207,6 +213,10 @@ class WaveformDataService {
       }
     }
   }
+
+  /// Every [Logic] whose values this service tracks.
+  @internal
+  Iterable<Logic> get trackedLogics => _logicToIdMap.keys;
 
   /// Whether the service has been initialized.
   bool get isInitialized => _rootModule != null || _signalMetadata.isNotEmpty;
@@ -245,7 +255,7 @@ class WaveformDataService {
     if (signalId == null) {
       throw StateError('Signal is not tracked by waveform data.');
     }
-    if (isFstBacked) {
+    if (_isFstSignal(signalId)) {
       return WaveformSignalValue(
         time: requestedTime,
         value: _getValueAtTimeFst(signalId, requestedTime) ?? 'x',
@@ -793,7 +803,10 @@ class WaveformDataService {
     String parentPath = '',
     OccurrenceAddress moduleAddress = OccurrenceAddress.root,
   ]) {
-    final moduleName = module.name;
+    // Sibling submodules often share a name, such as several `sequential`
+    // blocks, so use the unique instance name as the netlist path does.
+    final moduleName =
+        module.hasBuilt ? module.uniqueInstanceName : module.name;
     final modulePath =
         parentPath.isEmpty ? moduleName : '$parentPath/$moduleName';
 
@@ -852,6 +865,10 @@ class WaveformDataService {
   }) {
     final fullPath = '$scopeId/$name';
     final id = fullPath;
+    assert(
+      _idToLogicMap[id] == null || identical(_idToLogicMap[id], logic),
+      'Signal ID $id is already registered for another signal.',
+    );
 
     _signalMetadata[id] = TrackedSignal(
       id: id,
@@ -897,9 +914,10 @@ class WaveformDataService {
   void recordChange(String signalId, int time, String value) {
     _currentTime = time > _currentTime ? time : _currentTime;
 
-    // In FST mode, skip in-memory storage — the FstWriter holds the hot
-    // buffer and flushed blocks on disk.  Query methods read from there.
-    if (isFstBacked) {
+    // Skip in-memory storage of signals in the FST file — the FstWriter
+    // holds the hot buffer and flushed blocks on disk.  Query methods read
+    // from there.
+    if (_isFstSignal(signalId)) {
       return;
     }
 
@@ -1055,7 +1073,7 @@ class WaveformDataService {
     for (final signalId in signalIds) {
       List<Map<String, dynamic>> filteredData;
 
-      if (isFstBacked) {
+      if (_isFstSignal(signalId)) {
         // FST mode: read from disk blocks + hot buffer.
         filteredData = _queryFstSignal(
           signalId,
@@ -1071,9 +1089,7 @@ class WaveformDataService {
             .toList();
       }
 
-      final found = isFstBacked
-          ? _signalIdToFstHandle.containsKey(signalId)
-          : _signalData.containsKey(signalId);
+      final found = _isFstSignal(signalId) || _signalData.containsKey(signalId);
 
       developer.log(
         '  signalId="$signalId" found=$found '
@@ -1110,7 +1126,7 @@ class WaveformDataService {
     for (final signalId in signalIds) {
       List<Map<String, dynamic>> filteredData;
 
-      if (isFstBacked) {
+      if (_isFstSignal(signalId)) {
         filteredData = _queryFstSignal(
           signalId,
           sinceTime,
@@ -1158,7 +1174,7 @@ class WaveformDataService {
 
       List<Map<String, dynamic>> filteredData;
 
-      if (isFstBacked) {
+      if (_isFstSignal(signalId)) {
         // sinceTime is exclusive (> not >=), so use sinceTime + 1 as start.
         filteredData = _queryFstSignal(
           signalId,
@@ -1196,45 +1212,13 @@ class WaveformDataService {
     final signals = <String, Map<String, dynamic>>{};
 
     if (isFstBacked) {
-      // FST mode: iterate over all tracked signals and query disk + hot
-      // buffer for the value at-or-before `time`.
-      for (final signalId in _signalIdToFstHandle.keys) {
+      // FST mode: read every signal's value at-or-before `time` from disk
+      // and the hot buffer at once.
+      final fstValues = _fstQuery!.valuesAt(time);
+      for (final MapEntry(key: signalId, value: handle)
+          in _signalIdToFstHandle.entries) {
         final metadata = _signalMetadata[signalId];
-        final value = _getValueAtTimeFst(signalId, time);
-
-        signals[signalId] = {
-          'value': value ?? 'x',
-          'name': metadata?.name ?? signalId.split('/').last,
-          'width': metadata?.width ?? 1,
-          if (metadata?.direction != null) 'direction': metadata!.direction,
-        };
-      }
-    } else {
-      // VCD mode: in-memory binary search.
-      for (final entry in _signalData.entries) {
-        final signalId = entry.key;
-        final changes = entry.value;
-        final metadata = _signalMetadata[signalId];
-
-        // Binary search for value at-or-before time
-        String? value;
-        if (changes.isNotEmpty) {
-          var lo = 0;
-          var hi = changes.length - 1;
-          var res = -1;
-          while (lo <= hi) {
-            final mid = (lo + hi) >> 1;
-            if (changes[mid].time <= time) {
-              res = mid;
-              lo = mid + 1;
-            } else {
-              hi = mid - 1;
-            }
-          }
-          if (res != -1) {
-            value = changes[res].value;
-          }
-        }
+        final value = fstValues[handle.handle - 1];
 
         signals[signalId] = {
           'value': value ?? 'x',
@@ -1245,6 +1229,42 @@ class WaveformDataService {
       }
     }
 
+    // Signals recorded in memory: in-memory binary search.
+    for (final entry in _signalData.entries) {
+      final signalId = entry.key;
+      if (_isFstSignal(signalId)) {
+        continue;
+      }
+      final changes = entry.value;
+      final metadata = _signalMetadata[signalId];
+
+      // Binary search for value at-or-before time
+      String? value;
+      if (changes.isNotEmpty) {
+        var lo = 0;
+        var hi = changes.length - 1;
+        var res = -1;
+        while (lo <= hi) {
+          final mid = (lo + hi) >> 1;
+          if (changes[mid].time <= time) {
+            res = mid;
+            lo = mid + 1;
+          } else {
+            hi = mid - 1;
+          }
+        }
+        if (res != -1) {
+          value = changes[res].value;
+        }
+      }
+
+      signals[signalId] = {
+        'value': value ?? 'x',
+        'name': metadata?.name ?? signalId.split('/').last,
+        'width': metadata?.width ?? 1,
+        if (metadata?.direction != null) 'direction': metadata!.direction,
+      };
+    }
     return jsonEncode({'time': time, 'signals': signals});
   }
 
@@ -1306,7 +1326,9 @@ class WaveformDataService {
     final values = <String, String>{};
 
     if (isFstBacked) {
-      // FST mode: query disk + hot buffer for each signal.
+      // FST mode: read every signal's value from disk and the hot buffer at
+      // once.
+      final fstValues = _fstQuery!.valuesAt(time);
       for (final entry in _signalIdToFstHandle.entries) {
         final signalId = entry.key;
         final addrStr = _signalIdToAddress[signalId];
@@ -1314,50 +1336,52 @@ class WaveformDataService {
           continue;
         }
 
-        final value = _getValueAtTimeFst(signalId, time) ?? 'x';
-        values[addrStr] = value;
-      }
-    } else {
-      // VCD mode: in-memory binary search.
-      for (final entry in _signalData.entries) {
-        final signalId = entry.key;
-        final changes = entry.value;
-        final addrStr = _signalIdToAddress[signalId];
-        if (addrStr == null) {
-          continue;
-        }
-        if (changes.isEmpty) {
-          // No recorded changes — the signal was set before listeners were
-          // attached (e.g. constant arrays).  Fall back to the live Logic
-          // value if a Logic reference is available.
-          final logic = _idToLogicMap[signalId];
-          if (logic != null) {
-            values[addrStr] = _formatLogicValue(logic);
-          }
-          continue;
-        }
-
-        var value = 'x';
-        var lo = 0;
-        var hi = changes.length - 1;
-        var res = -1;
-        while (lo <= hi) {
-          final mid = (lo + hi) >> 1;
-          if (changes[mid].time <= time) {
-            res = mid;
-            lo = mid + 1;
-          } else {
-            hi = mid - 1;
-          }
-        }
-        if (res != -1) {
-          value = changes[res].value;
-        }
-
+        final value = fstValues[entry.value.handle - 1] ?? 'x';
         values[addrStr] = value;
       }
     }
 
+    // Signals recorded in memory: in-memory binary search.
+    for (final entry in _signalData.entries) {
+      final signalId = entry.key;
+      if (_isFstSignal(signalId)) {
+        continue;
+      }
+      final changes = entry.value;
+      final addrStr = _signalIdToAddress[signalId];
+      if (addrStr == null) {
+        continue;
+      }
+      if (changes.isEmpty) {
+        // No recorded changes — the signal was set before listeners were
+        // attached (e.g. constant arrays).  Fall back to the live Logic
+        // value if a Logic reference is available.
+        final logic = _idToLogicMap[signalId];
+        if (logic != null) {
+          values[addrStr] = _formatLogicValue(logic);
+        }
+        continue;
+      }
+
+      var value = 'x';
+      var lo = 0;
+      var hi = changes.length - 1;
+      var res = -1;
+      while (lo <= hi) {
+        final mid = (lo + hi) >> 1;
+        if (changes[mid].time <= time) {
+          res = mid;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+      if (res != -1) {
+        value = changes[res].value;
+      }
+
+      values[addrStr] = value;
+    }
     return jsonEncode({'time': time, 'v': values});
   }
 
@@ -1408,7 +1432,7 @@ class WaveformDataService {
 
       List<Map<String, dynamic>> filteredData;
 
-      if (isFstBacked) {
+      if (_isFstSignal(signalId)) {
         filteredData = _queryFstSignal(
           signalId,
           startTime,
@@ -1498,7 +1522,7 @@ class WaveformDataService {
 
       List<Map<String, dynamic>> filteredData;
 
-      if (isFstBacked) {
+      if (_isFstSignal(signalId)) {
         filteredData = _queryFstSignal(
           signalId,
           sinceTime + 1,

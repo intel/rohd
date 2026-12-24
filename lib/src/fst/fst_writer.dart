@@ -15,7 +15,9 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:meta/meta.dart';
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/fst/fst_block_reader.dart';
 
 /// Configuration for the FST writer.
 class FstWriterConfig {
@@ -29,30 +31,49 @@ class FstWriterConfig {
   /// File type: Verilog, VHDL, or combined.
   final FstFileType fileType;
 
-  /// Default number of value changes to buffer before auto-flushing a VcData
-  /// block to disk.
+  /// Default minimum number of value changes to buffer before auto-flushing a
+  /// VcData block to disk.
   ///
   /// This keeps normal waveform captures incremental while avoiding frequent
   /// repeated frame snapshots for typical designs.
   static const int defaultMaxChangesPerBlock = 4096;
+
+  /// Default number of buffered value changes per declared signal before an
+  /// adaptive block limit auto-flushes.
+  ///
+  /// Every block stores a frame snapshot of all signals, so a limit that grows
+  /// with the signal count keeps frame overhead small for large designs.
+  static const int defaultChangesPerSignalPerBlock = 4;
 
   /// Maximum number of value changes to buffer before auto-flushing
   /// a VcData block to disk. Set to 0 to disable auto-flush and write a
   /// single block at [FstWriter.finish].
   ///
   /// When non-zero, [FstWriter.emitValueChange] automatically calls
-  /// [FstWriter.flushBlock] once the buffer reaches this threshold.
+  /// [FstWriter.flushBlock] once the buffer reaches the block limit.
   /// This bounds memory usage and makes historical data available on
   /// disk for read-back.
+  ///
+  /// When omitted, this is [defaultMaxChangesPerBlock] and
+  /// [adaptiveBlockSize] is `true`; the writer then uses the larger of this
+  /// value and [defaultChangesPerSignalPerBlock] changes per declared signal.
+  /// An explicit value is used as the exact limit. See
+  /// [FstWriter.blockChangeLimit].
   final int maxChangesPerBlock;
+
+  /// Whether the block limit grows with the number of declared signals.
+  ///
+  /// This is `true` only when [maxChangesPerBlock] is omitted.
+  final bool adaptiveBlockSize;
 
   /// Creates configuration for the FST writer.
   const FstWriterConfig({
     this.compressionLevel = 4,
     this.version = 'ROHD FST Writer',
     this.fileType = FstFileType.verilog,
-    this.maxChangesPerBlock = defaultMaxChangesPerBlock,
-  });
+    int? maxChangesPerBlock,
+  })  : maxChangesPerBlock = maxChangesPerBlock ?? defaultMaxChangesPerBlock,
+        adaptiveBlockSize = maxChangesPerBlock == null;
 }
 
 /// A handle to a declared signal in the FST file.
@@ -146,14 +167,45 @@ class _SignalDecl {
   }
 }
 
-/// Internal: a buffered value change.
-class _ValueChange {
-  final int time;
-  final int handleIndex; // 0-based
-  final String value;
-  final int sequence;
+/// Internal: a growable byte buffer holding one signal's encoded value
+/// changes for the current block.
+class _SignalChanges {
+  Uint8List bytes = Uint8List(16);
+  int length = 0;
 
-  _ValueChange(this.time, this.handleIndex, this.value, this.sequence);
+  /// The block time index of the last change, from which the next change's
+  /// time delta is measured.
+  int lastTimeIndex = 0;
+
+  void _reserve(int count) {
+    if (length + count > bytes.length) {
+      var capacity = bytes.length * 2;
+      while (capacity < length + count) {
+        capacity *= 2;
+      }
+      bytes = Uint8List(capacity)..setRange(0, length, bytes);
+    }
+  }
+
+  void addByte(int byte) {
+    _reserve(1);
+    bytes[length++] = byte;
+  }
+
+  void addVarint(int value) {
+    _reserve(10);
+    var v = value;
+    while (v > 0x7F) {
+      bytes[length++] = (v & 0x7F) | 0x80;
+      v >>= 7;
+    }
+    bytes[length++] = v;
+  }
+
+  void clear() {
+    length = 0;
+    lastTimeIndex = 0;
+  }
 }
 
 /// Internal: an entry in the hierarchy being built.
@@ -174,7 +226,9 @@ class _VarEntry extends _HierarchyEntry {
   final String name;
   final int width;
   final int handle; // 1-based
-  _VarEntry(this.varType, this.direction, this.name, this.width, this.handle);
+  final bool isAlias;
+  _VarEntry(this.varType, this.direction, this.name, this.width, this.handle,
+      {this.isAlias = false});
 }
 
 /// Pure Dart writer for the FST (Fast Signal Trace) binary format.
@@ -217,10 +271,18 @@ class FstWriter {
   /// Variable counts for header (including aliases).
   int _varCount = 0;
 
-  /// Buffered value changes.
-  final List<_ValueChange> _changes = [];
+  /// Each signal's encoded value changes in the current block, created when
+  /// the signal first changes.
+  late List<_SignalChanges?> _signalChanges;
 
-  int _changeSequence = 0;
+  /// Indices of the signals with changes in the current block.
+  final List<int> _changedSignals = [];
+
+  /// The distinct timestamps of the current block, in increasing order.
+  final List<int> _blockTimes = [];
+
+  /// The number of value changes in the current block.
+  int _blockChangeCount = 0;
 
   /// The start time of the simulation.
   int _startTime = 0;
@@ -238,9 +300,30 @@ class FstWriter {
   /// Initialized in [writeHeader].
   late List<String> _currentValues;
 
-  /// Base values for the next block's frame section.
+  /// Byte offset of each signal's value within a frame.
+  late List<int> _frameOffsets;
+
+  /// Frame bytes holding the latest value of each signal.
+  ///
+  /// Updated in place by [emitValueChange] so that flushing a block copies
+  /// the frame instead of rebuilding it from every signal's value.
+  late Uint8List _currentFrame;
+
+  /// A [ByteData] view of [_currentFrame] for real-valued signals.
+  late ByteData _currentFrameData;
+
+  /// Frame bytes holding each signal's value before the next block.
   /// Updated after each [flushBlock] call.
-  late List<String> _nextFrameBase;
+  late Uint8List _nextFrame;
+
+  late int _blockChangeLimit;
+
+  /// The number of buffered value changes that triggers an automatic
+  /// [flushBlock], or 0 when auto-flush is disabled.
+  ///
+  /// Determined by [config] and the declared signals when [writeHeader] is
+  /// called.
+  int get blockChangeLimit => _blockChangeLimit;
 
   /// Index of flushed VcData blocks for read-back.
   final List<FstBlockIndex> _blockIndex = [];
@@ -304,6 +387,24 @@ class FstWriter {
     return FstSignalHandle(handle);
   }
 
+  /// Declares [name] as another name for the signal of [handle], so that it
+  /// shares that signal's value changes.
+  FstSignalHandle declareAlias(
+    String name,
+    FstSignalHandle handle, {
+    FstVarDirection direction = FstVarDirection.implicit,
+  }) {
+    if (_headerWritten) {
+      throw StateError('Signals must be declared before writeHeader()');
+    }
+    final decl = _signals[handle.handle - 1];
+    _hierEntries.add(_VarEntry(
+        decl.varType, direction, name, decl.width, handle.handle,
+        isAlias: true));
+    _varCount++;
+    return handle;
+  }
+
   /// Writes the FST file header.
   ///
   /// Must be called after all signals are declared and before any value
@@ -317,12 +418,29 @@ class FstWriter {
     _headerWritten = true;
 
     // Initialize value tracking for incremental block flushing
-    final defaults = List<String>.generate(_signals.length, (i) {
+    _currentValues = List<String>.generate(_signals.length, (i) {
       final sig = _signals[i];
       return sig.isReal ? '0.0' : 'x' * sig.width;
     });
-    _currentValues = List<String>.from(defaults);
-    _nextFrameBase = List<String>.from(defaults);
+    var frameLength = 0;
+    _frameOffsets = List<int>.generate(_signals.length, (i) {
+      final offset = frameLength;
+      frameLength += _signals[i].frameLength;
+      return offset;
+    }, growable: false);
+    _currentFrame = Uint8List(frameLength);
+    _currentFrameData = ByteData.sublistView(_currentFrame);
+    for (var i = 0; i < _signals.length; i++) {
+      _storeFrameValue(i, _currentValues[i]);
+    }
+    _nextFrame = Uint8List.fromList(_currentFrame);
+    _signalChanges = List<_SignalChanges?>.filled(_signals.length, null);
+    _blockChangeLimit = config.adaptiveBlockSize
+        ? math.max(
+            config.maxChangesPerBlock,
+            FstWriterConfig.defaultChangesPerSignalPerBlock * _signals.length,
+          )
+        : config.maxChangesPerBlock;
   }
 
   /// Records a value change for a signal at a given simulation time.
@@ -330,27 +448,51 @@ class FstWriter {
   /// [time] is the simulation timestamp.
   /// [handle] is the signal handle returned by [declareSignal].
   /// [value] is the new value as a string (e.g., '0', '1', '01010101', 'x').
+  ///
+  /// Times must not decrease from one change to the next, as in other FST
+  /// writers; changes at the same time are kept in the order emitted.
   void emitValueChange(int time, FstSignalHandle handle, String value) {
     if (!_headerWritten) {
       throw StateError('Must call writeHeader() before emitting value changes');
     }
+    if (_blockTimes.isEmpty || time > _blockTimes.last) {
+      if (time < _lastEmittedTime) {
+        throw ArgumentError.value(time, 'time',
+            'must not precede the previous change at $_lastEmittedTime');
+      }
+      _blockTimes.add(time);
+    } else if (time < _blockTimes.last) {
+      throw ArgumentError.value(time, 'time',
+          'must not precede the previous change at ${_blockTimes.last}');
+    }
+    _lastEmittedTime = time;
     if (_endTime < time) {
       _endTime = time;
     }
-    _changes.add(_ValueChange(
-      time,
-      handle.handle - 1,
-      value,
-      _changeSequence++,
-    ));
-    _currentValues[handle.handle - 1] = value;
+
+    final index = handle.handle - 1;
+    final changes = _signalChanges[index] ??= _SignalChanges();
+    if (changes.length == 0) {
+      _changedSignals.add(index);
+    }
+    final timeIndex = _blockTimes.length - 1;
+    _encodeChange(
+        changes, _signals[index], timeIndex - changes.lastTimeIndex, value);
+    changes.lastTimeIndex = timeIndex;
+    _blockChangeCount++;
+
+    _currentValues[index] = value;
+    _storeFrameValue(index, value);
 
     // Auto-flush if threshold is reached
-    if (config.maxChangesPerBlock > 0 &&
-        _changes.length >= config.maxChangesPerBlock) {
+    if (_blockChangeLimit > 0 && _blockChangeCount >= _blockChangeLimit) {
       flushBlock();
     }
   }
+
+  /// The time of the most recently emitted change, which later changes must
+  /// not precede.
+  int _lastEmittedTime = 0;
 
   /// Finalizes the FST file: flushes remaining value changes, writes
   /// geometry and hierarchy blocks, fixes up the header, and closes the file.
@@ -387,37 +529,24 @@ class FstWriter {
   ///
   /// Does nothing if no changes are buffered.
   void flushBlock() {
-    if (_changes.isEmpty) {
+    if (_blockChangeCount == 0) {
       return;
     }
     if (!_headerWritten) {
       throw StateError('Must call writeHeader() before flushing blocks');
     }
 
-    // Keep equal-time updates to each signal in emission order. They may
-    // otherwise be reversed by List.sort, changing the final value in a frame.
-    _changes.sort((a, b) {
-      final cmp = a.time.compareTo(b.time);
-      if (cmp != 0) {
-        return cmp;
-      }
-      final handleCmp = a.handleIndex.compareTo(b.handleIndex);
-      return handleCmp != 0 ? handleCmp : a.sequence.compareTo(b.sequence);
-    });
+    final blockStart = _blockTimes.first;
+    final blockEnd = _blockTimes.last;
 
-    final blockStart = _changes.first.time;
-    final blockEnd = _changes.last.time;
-
+    final blockOffset = _file.positionSync();
     // A frame is the carry-over state before any changes at the block's
     // first timestamp. Those changes must remain in the encoded chains so
     // standard FST readers can observe them.
-    final frameValues = List<String>.from(_nextFrameBase);
-
-    final blockOffset = _file.positionSync();
     _writeVcDataBlock(
       blockStartTime: blockStart,
       blockEndTime: blockEnd,
-      frameValues: frameValues,
+      frameBytes: _nextFrame,
     );
     final blockEndPos = _file.positionSync();
 
@@ -439,8 +568,13 @@ class FstWriter {
     _endTime = blockEnd;
 
     // Carry-over state for next block's frame
-    _nextFrameBase = List<String>.from(_currentValues);
-    _changes.clear();
+    _nextFrame.setAll(0, _currentFrame);
+    for (final index in _changedSignals) {
+      _signalChanges[index]!.clear();
+    }
+    _changedSignals.clear();
+    _blockTimes.clear();
+    _blockChangeCount = 0;
   }
 
   // ─── Public query API for hybrid disk+memory access ───
@@ -453,6 +587,19 @@ class FstWriter {
 
   /// Number of declared signals.
   int get signalCount => _signals.length;
+
+  /// Every declared variable in declaration order, including aliases, with
+  /// the 0-based handle index whose value changes it shares.
+  @internal
+  List<({String name, int width, int handleIndex})> get variables => [
+        for (final entry in _hierEntries)
+          if (entry is _VarEntry)
+            (
+              name: entry.name,
+              width: entry.width,
+              handleIndex: entry.handle - 1
+            ),
+      ];
 
   /// Public metadata about each declared signal (indexed by handle-1).
   List<FstSignalInfo> get signalInfoList => _signals
@@ -473,16 +620,24 @@ class FstWriter {
     int handleIndex,
     int startTime,
     int endTime,
-  ) =>
-      _changes
-          .where(
-            (c) =>
-                c.handleIndex == handleIndex &&
-                c.time >= startTime &&
-                c.time <= endTime,
-          )
-          .map((c) => (time: c.time, value: c.value))
-          .toList();
+  ) {
+    final changes = _headerWritten ? _signalChanges[handleIndex] : null;
+    if (changes == null || changes.length == 0) {
+      return const [];
+    }
+    final signal = _signals[handleIndex];
+    return [
+      for (final change in decodeFstSignalChanges(
+        Uint8List.sublistView(changes.bytes, 0, changes.length),
+        FstSignalInfo(
+            name: signal.name, width: signal.width, isReal: signal.isReal),
+        _blockTimes,
+        startTime: startTime,
+        endTime: endTime,
+      ))
+        (time: change.time, value: change.value),
+    ];
+  }
 
   /// Returns the current (latest) value of signal [handleIndex] (0-based).
   String getCurrentValue(int handleIndex) => _currentValues[handleIndex];
@@ -560,8 +715,10 @@ class FstWriter {
             ..add(_cString(entry.name))
             ..add(encodeVarint(entry.width)) // length
             // alias = 0 means "new handle, not an alias"
-            ..add(encodeVarint(0));
-          handleCount++;
+            ..add(encodeVarint(entry.isAlias ? entry.handle : 0));
+          if (!entry.isAlias) {
+            handleCount++;
+          }
       }
     }
 
@@ -614,50 +771,38 @@ class FstWriter {
 
   // ─────────────── VcData Block (DynamicAlias2) ───────────────
 
-  /// Writes a single FST_BL_VCDATA_DYN_ALIAS2 block from the current
-  /// `_changes` buffer.
+  /// Writes a single FST_BL_VCDATA_DYN_ALIAS2 block from the value changes
+  /// encoded for the current block.
   ///
   /// [blockStartTime] and [blockEndTime] are the time range for this block.
-  /// [frameValues] contains the carry-over value of each signal immediately
-  /// before [blockStartTime].
-  ///
-  /// Assumes `_changes` is already sorted by time, then by handle.
+  /// [frameBytes] contains the carry-over value of each signal immediately
+  /// before [blockStartTime], encoded as a frame.
   void _writeVcDataBlock({
     required int blockStartTime,
     required int blockEndTime,
-    required List<String> frameValues,
+    required Uint8List frameBytes,
   }) {
-    // Build a sorted unique time table for every emitted timestamp. FST
-    // frames are checkpoints, not replacements for changes at block start.
-    final timeSet = <int>{};
-    for (final c in _changes) {
-      timeSet.add(c.time);
+    // Each signal's data is stored uncompressed, with a varint(0) prefix.
+    final packedLengths = List<int>.filled(_signals.length, 0);
+    var memRequired = 0;
+    for (final index in _changedSignals) {
+      final length = 1 + _signalChanges[index]!.length;
+      packedLengths[index] = length;
+      memRequired += length;
     }
-    final timeTable = timeSet.toList()..sort();
-    // Map timestamp → index
-    final timeToIndex = <int, int>{};
-    for (var i = 0; i < timeTable.length; i++) {
-      timeToIndex[timeTable[i]] = i;
-    }
-
-    // Build per-signal value change chains
-    final signalData = _buildSignalData(timeToIndex);
-
-    // Pack each signal's data (store uncompressed with varint(0) prefix)
-    final packedSignals = <Uint8List>[];
-    for (final data in signalData) {
-      if (data.isEmpty) {
-        packedSignals.add(Uint8List(0));
-      } else {
-        final packed = BytesBuilder(copy: false)
-          ..add(encodeVarint(0)) // means "uncompressed"
-          ..add(data);
-        packedSignals.add(packed.toBytes());
+    final valueChanges = Uint8List(memRequired);
+    var position = 0;
+    for (var index = 0; index < _signals.length; index++) {
+      if (packedLengths[index] == 0) {
+        continue;
       }
+      final changes = _signalChanges[index]!;
+      valueChanges[position] = 0; // means "uncompressed"
+      valueChanges.setRange(
+          position + 1, position + 1 + changes.length, changes.bytes);
+      position += 1 + changes.length;
     }
 
-    // Build frame bytes
-    final frameBytes = _buildFrameBytes(frameValues);
     final frameCompressed = _zlibCompress(
       frameBytes,
       config.compressionLevel,
@@ -665,16 +810,10 @@ class FstWriter {
     );
 
     // Build the signal offset chain (DynamicAlias2 format)
-    final chainBytes = _buildOffsetChain(packedSignals);
+    final chainBytes = _buildOffsetChain(packedLengths);
 
     // Build time table bytes
-    final timeTableBytes = _buildTimeTableBytes(timeTable);
-
-    // Compute memory required for traversal
-    var memRequired = 0;
-    for (final ps in packedSignals) {
-      memRequired += ps.length;
-    }
+    final timeTableBytes = _buildTimeTableBytes(_blockTimes);
 
     // Now assemble the VcData block
     _file.writeByteSync(FstBlockType.vcDataDynamicAlias2.value);
@@ -692,13 +831,11 @@ class FstWriter {
       ..writeFromSync(frameCompressed)
       // Value change section
       ..writeFromSync(encodeVarint(_signals.length)) // max_handle
-      ..writeByteSync(0x5A); // pack_type = 'Z' (zlib)
-
-    // Write per-signal packed data
-    packedSignals.forEach(_file.writeFromSync);
-
-    // Write offset chain
-    _file.writeFromSync(chainBytes);
+      ..writeByteSync(0x5A) // pack_type = 'Z' (zlib)
+      // Per-signal packed data
+      ..writeFromSync(valueChanges)
+      // Offset chain
+      ..writeFromSync(chainBytes);
     _writeU64(chainBytes.length); // chain_compressed_length
 
     // Write time table
@@ -712,147 +849,112 @@ class FstWriter {
     _file.setPositionSync(endPos);
   }
 
-  /// Builds frame bytes: the initial value of each signal concatenated.
-  Uint8List _buildFrameBytes(List<String> initialValues) {
-    final buf = BytesBuilder(copy: false);
-    for (var i = 0; i < _signals.length; i++) {
-      final sig = _signals[i];
-      if (sig.isReal) {
-        // Encode as f64 little-endian bytes
-        final d = double.tryParse(initialValues[i]) ?? 0.0;
-        final bd = ByteData(8)..setFloat64(0, d, Endian.little);
-        buf.add(bd.buffer.asUint8List());
-      } else {
-        // Character-encoded value: one byte per bit
-        final val = initialValues[i];
-        for (var j = 0; j < sig.width; j++) {
-          buf.addByte(j < val.length ? val.codeUnitAt(j) : 0x78); // 'x'
-        }
-      }
+  /// Encodes [value] into [_currentFrame] for signal [index] (0-based).
+  ///
+  /// Real values are little-endian f64s. Other values use one character byte
+  /// per bit, padding missing trailing bits with `x`.
+  void _storeFrameValue(int index, String value) {
+    final signal = _signals[index];
+    final offset = _frameOffsets[index];
+    if (signal.isReal) {
+      _currentFrameData.setFloat64(
+        offset,
+        double.tryParse(value) ?? 0.0,
+        Endian.little,
+      );
+      return;
     }
-    return buf.toBytes();
+
+    final width = signal.width;
+    final length = math.min(value.length, width);
+    for (var i = 0; i < length; i++) {
+      _currentFrame[offset + i] = value.codeUnitAt(i);
+    }
+    _currentFrame.fillRange(offset + length, offset + width, 0x78); // 'x'
   }
 
-  /// Builds per-signal value change encoded data.
+  /// Appends a change of [signal] to [value], [timeDelta] block time indices
+  /// after its previous change, to [changes].
   ///
-  /// Returns a list of byte arrays, one per signal (0-indexed).
-  /// Each byte array contains the encoded value change chain for that signal.
-  List<Uint8List> _buildSignalData(
-    Map<int, int> timeToIndex,
+  /// One-bit signals use a varint whose bit 0 is 0 for 0/1 values (bit 1 is
+  /// the value, bits 2+ the time delta) or 1 for others (bits 1-3 index
+  /// `xzhuwl-?`, bits 4+ the time delta). Multi-bit signals use
+  /// `varint(timeDelta << 1 | fourState)` followed by packed bits, MSB first,
+  /// or one character per bit. Real signals use `varint(timeDelta << 1 | 1)`
+  /// followed by a little-endian f64.
+  static void _encodeChange(
+    _SignalChanges changes,
+    _SignalDecl signal,
+    int timeDelta,
+    String value,
   ) {
-    // Group changes by signal handle index
-    final signalChanges = List<List<_ValueChange>>.generate(
-      _signals.length,
-      (_) => [],
-    );
-    for (final c in _changes) {
-      signalChanges[c.handleIndex].add(c);
-    }
-
-    final result = <Uint8List>[];
-    for (var sigIdx = 0; sigIdx < _signals.length; sigIdx++) {
-      final changes = signalChanges[sigIdx];
-      if (changes.isEmpty) {
-        result.add(Uint8List(0));
-        continue;
+    if (signal.isReal) {
+      changes.addVarint((timeDelta << 1) | 1);
+      final real = ByteData(8)
+        ..setFloat64(0, double.tryParse(value) ?? 0.0, Endian.little);
+      for (var i = 0; i < 8; i++) {
+        changes.addByte(real.getUint8(i));
       }
+      return;
+    }
 
-      final sig = _signals[sigIdx];
-      final buf = BytesBuilder(copy: false);
-      var prevTimeIndex = 0;
-
-      for (final c in changes) {
-        final timeIndex = timeToIndex[c.time]!;
-        final timeDelta = timeIndex - prevTimeIndex;
-        prevTimeIndex = timeIndex;
-
-        if (sig.frameLength == 1) {
-          // 1-bit signal: compact encoding
-          buf.add(_encodeOneBitChange(timeDelta, c.value));
-        } else if (sig.isReal) {
-          // Real signal
-          buf.add(_encodeRealChange(timeDelta, c.value));
-        } else {
-          // Multi-bit signal
-          buf.add(_encodeMultiBitChange(timeDelta, c.value, sig.width));
-        }
+    final width = signal.width;
+    if (width == 1) {
+      const rcvChars = 'xzhuwl-?';
+      final ch = value.isNotEmpty ? value.codeUnitAt(value.length - 1) : 0x78;
+      if (ch == 0x30 || ch == 0x31) {
+        changes.addVarint((timeDelta << 2) | ((ch - 0x30) << 1));
+      } else {
+        final rcvIdx = rcvChars.indexOf(String.fromCharCode(ch));
+        final index = rcvIdx >= 0 ? rcvIdx : 0;
+        changes.addVarint((timeDelta << 4) | (index << 1) | 1);
       }
-      result.add(buf.toBytes());
+      return;
     }
-    return result;
-  }
 
-  /// Encodes a 1-bit signal value change.
-  ///
-  /// Format: varint where:
-  /// - Normal (0/1): bit0=0, bit1=value, bits2+= time_index_delta
-  /// - Special (x/z/etc): bit0=1, bits1-3=rcv_index, bits4+=time_index_delta
-  Uint8List _encodeOneBitChange(int timeDelta, String value) {
-    // RCV_STR: [x, z, h, u, w, l, -, ?]
-    const rcvChars = 'xzhuwl-?';
-    final ch = value.isNotEmpty ? value[value.length - 1] : 'x';
-
-    int vli;
-    if (ch == '0') {
-      vli = (timeDelta << 2) | (0 << 1) | 0; // bit0=0, bit1=0
-    } else if (ch == '1') {
-      vli = (timeDelta << 2) | (1 << 1) | 0; // bit0=0, bit1=1
-    } else {
-      final rcvIdx = rcvChars.indexOf(ch);
-      final idx = rcvIdx >= 0 ? rcvIdx : 0; // default to 'x'
-      vli = (timeDelta << 4) | (idx << 1) | 1; // bit0=1, bits1-3=idx
+    var is2State = true;
+    for (var i = 0; i < value.length; i++) {
+      final code = value.codeUnitAt(i);
+      if (code != 0x30 && code != 0x31) {
+        is2State = false;
+        break;
+      }
     }
-    return encodeVarint(vli);
-  }
-
-  /// Encodes a multi-bit signal value change.
-  ///
-  /// Format: varint(time_delta << 1 | encoding_bit) then value bytes.
-  /// encoding_bit=0: 2-state packed bits; encoding_bit=1: 4-state characters.
-  Uint8List _encodeMultiBitChange(int timeDelta, String value, int width) {
-    final buf = BytesBuilder(copy: false);
-
-    // Check if value contains only 0/1 (2-state)
-    final is2State = value.runes.every((c) => c == 0x30 || c == 0x31);
 
     if (is2State) {
-      // 2-state: pack bits into bytes, MSB first
-      buf.add(encodeVarint((timeDelta << 1) | 0));
-      final byteCount = (width + 7) ~/ 8;
-      final bytes = Uint8List(byteCount);
-      for (var i = 0; i < width; i++) {
-        if (i < value.length && value[i] == '1') {
-          final byteIdx = i ~/ 8;
-          final bitIdx = 7 - (i % 8);
-          bytes[byteIdx] |= 1 << bitIdx;
+      changes.addVarint(timeDelta << 1);
+      final byteCount = (width + 7) >> 3;
+      changes._reserve(byteCount);
+      final bytes = changes.bytes;
+      final start = changes.length;
+      bytes.fillRange(start, start + byteCount, 0);
+      final length = math.min(value.length, width);
+      for (var i = 0; i < length; i++) {
+        if (value.codeUnitAt(i) == 0x31) {
+          bytes[start + (i >> 3)] |= 0x80 >> (i & 7);
         }
       }
-      buf.add(bytes);
+      changes.length += byteCount;
     } else {
-      // 4-state: raw character bytes
-      buf.add(encodeVarint((timeDelta << 1) | 1));
-      for (var i = 0; i < width; i++) {
-        buf.addByte(i < value.length ? value.codeUnitAt(i) : 0x78);
+      changes
+        ..addVarint((timeDelta << 1) | 1)
+        .._reserve(width);
+      final bytes = changes.bytes;
+      final start = changes.length;
+      final length = math.min(value.length, width);
+      for (var i = 0; i < length; i++) {
+        bytes[start + i] = value.codeUnitAt(i);
       }
+      bytes.fillRange(start + length, start + width, 0x78); // 'x'
+      changes.length += width;
     }
-    return buf.toBytes();
-  }
-
-  /// Encodes a real signal value change.
-  Uint8List _encodeRealChange(int timeDelta, String value) {
-    final buf = BytesBuilder(copy: false)
-      ..add(encodeVarint((timeDelta << 1) | 1));
-    final d = double.tryParse(value) ?? 0.0;
-    final bd = ByteData(8)..setFloat64(0, d, Endian.little);
-    buf.add(bd.buffer.asUint8List());
-    return buf.toBytes();
   }
 
   /// Builds the offset chain for DynamicAlias2 format.
   ///
   /// The chain encodes the byte offset and presence of each signal's
   /// packed data within the value change section.
-  Uint8List _buildOffsetChain(List<Uint8List> packedSignals) {
+  Uint8List _buildOffsetChain(List<int> packedLengths) {
     final buf = BytesBuilder(copy: false);
     var currentOffset = 0; // byte offset within vc section (after pack_type)
     var prevOffset = 0;
@@ -861,9 +963,8 @@ class FstWriter {
     // Offset 0 is the pack_type byte itself. Signal data starts at offset 1.
     currentOffset = 1; // skip the pack_type byte
 
-    for (var i = 0; i < packedSignals.length; i++) {
-      final ps = packedSignals[i];
-      if (ps.isEmpty) {
+    for (final length in packedLengths) {
+      if (length == 0) {
         consecutiveEmpty++;
       } else {
         // Flush any consecutive empty signals
@@ -880,7 +981,7 @@ class FstWriter {
         final offsetDelta = currentOffset - prevOffset;
         buf.add(encodeSignedVarint((offsetDelta << 1) | 1));
         prevOffset = currentOffset;
-        currentOffset += ps.length;
+        currentOffset += length;
       }
     }
 

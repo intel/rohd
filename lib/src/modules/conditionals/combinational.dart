@@ -14,7 +14,6 @@ import 'package:rohd/rohd.dart';
 import 'package:rohd/src/collections/traverseable_collection.dart';
 import 'package:rohd/src/modules/conditionals/always.dart';
 import 'package:rohd/src/modules/conditionals/ssa.dart';
-import 'package:rohd/src/utilities/synchronous_propagator.dart';
 
 /// Represents a block of combinational logic.
 ///
@@ -201,31 +200,21 @@ class Combinational extends Always {
   /// Must be cleared at the end of each [_execute].
   final Set<Logic> _drivenLogics = HashSet<Logic>();
 
-  /// Keeps track of signals already [_guard]ed.
-  ///
-  /// Must be cleared at the end of each [_execute].
-  final Set<Logic> _guarded = HashSet<Logic>();
+  /// Counts executions, so that a signal [_guard]ed in the current one can be
+  /// told apart from one guarded in an earlier one.
+  int _execution = 0;
 
-  /// Keeps track of subscriptions to glitches for each of the [_guarded].
+  /// The [_execution] in which each signal was last [_guard]ed.
   ///
-  /// Must be cleared at the end of each [_execute].
-  final List<SynchronousSubscription<LogicValueChanged>> _guardListeners =
-      <SynchronousSubscription<LogicValueChanged>>[];
+  /// Each signal keeps one glitch listener from its first guard, rather than
+  /// subscribing and cancelling on every execution.
+  final Map<Logic, _GuardedSignal> _guardedSignals = HashMap();
 
   /// A function that sub-[Conditional]s should call to guard signals they
   /// are consuming.
   void _guard(Logic toGuard) {
-    if (_guarded.add(toGuard)) {
-      _guardListeners.add(toGuard.glitch.listen(_writeAfterRead));
-    }
-  }
-
-  /// A function that throws a [WriteAfterReadException].
-  ///
-  /// Declared as a separate static function so that it doesn't need to be
-  /// created on each [_guard] call.
-  static void _writeAfterRead(LogicValueChanged f) {
-    throw WriteAfterReadException();
+    (_guardedSignals[toGuard] ??= _GuardedSignal(this, toGuard)).execution =
+        _execution;
   }
 
   /// Performs the functional behavior of this block.
@@ -238,6 +227,7 @@ class Combinational extends Always {
     }
 
     _isExecuting = true;
+    _execution++;
 
     for (final element in conditionals) {
       // ignore: invalid_use_of_protected_member - special case, combo can call
@@ -254,12 +244,7 @@ class Combinational extends Always {
     }
 
     // clean up after execution
-    for (final guardListener in _guardListeners) {
-      guardListener.cancel();
-    }
-    _guardListeners.clear();
     _drivenLogics.clear();
-    _guarded.clear();
 
     _isExecuting = false;
   }
@@ -269,4 +254,19 @@ class Combinational extends Always {
 
   @override
   String assignOperator() => '=';
+}
+
+/// A signal read by a [Combinational], which throws a
+/// [WriteAfterReadException] if it changes during the execution that read it.
+class _GuardedSignal {
+  /// The [Combinational._execution] in which the signal was last read.
+  int execution = -1;
+
+  _GuardedSignal(Combinational combinational, Logic signal) {
+    signal.glitch.listen((_) {
+      if (combinational._isExecuting && execution == combinational._execution) {
+        throw WriteAfterReadException();
+      }
+    });
+  }
 }
