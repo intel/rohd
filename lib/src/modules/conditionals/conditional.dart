@@ -12,6 +12,34 @@ import 'package:rohd/rohd.dart';
 import 'package:rohd/src/modules/conditionals/always.dart';
 import 'package:rohd/src/modules/conditionals/ssa.dart';
 
+/// A value of a [Conditional]'s driver input sampled by its block, such as a
+/// [Sequential]'s value from before a clock edge, used in place of the
+/// input's current value.
+@internal
+final class SampledDriverValue {
+  /// The sampled value.
+  LogicValue value;
+
+  /// Creates a sample holding [value].
+  SampledDriverValue(this.value);
+}
+
+/// Reads a [Conditional]'s driver: the [input] port it is connected through,
+/// or its sampled value when its block samples it.
+@internal
+final class DriverValueReader {
+  /// The input port of the driver.
+  final Logic input;
+
+  final SampledDriverValue? _sample;
+
+  /// Creates a reader of [input], which reads [_sample] if there is one.
+  DriverValueReader(this.input, this._sample);
+
+  /// The value of the driver to use for execution.
+  LogicValue get value => _sample?.value ?? input.value;
+}
+
 /// Represents an some logical assignments or actions that will only happen
 /// under certain conditions.
 abstract class Conditional {
@@ -23,11 +51,18 @@ abstract class Conditional {
   /// the appropriate input logic port.
   late Map<Logic, Logic> _assignedDriverToInputMap;
 
-  /// A [Map] of override [LogicValue]s for driver [Logic]s of
+  /// Input ports specific to this [Conditional] that take precedence over
+  /// [_assignedDriverToInputMap], when a driver's type-paired port differs.
+  ///
+  /// Kept separately so the shared map is not copied for each such
+  /// [Conditional].
+  Map<Logic, Logic>? _driverInputOverrides;
+
+  /// Sampled values used in place of the values of driver input [Logic]s of
   /// this [Conditional].
   ///
   /// This is used for things like [Sequential]'s pre-tick values.
-  Map<Logic, LogicValue> _driverValueOverrideMap = {};
+  Map<Logic, SampledDriverValue> _driverValueOverrideMap = const {};
 
   /// The [Conditional] that contains this [Conditional], if there is one.
   ///
@@ -84,10 +119,7 @@ abstract class Conditional {
       final port = parentAlways.registerTypePairedInput(
           entry.key, registeredPort(entry.value), this);
       if (port != _assignedDriverToInputMap[entry.key]) {
-        if (identical(_assignedDriverToInputMap, assignedDriverToInputMap)) {
-          _assignedDriverToInputMap = {...assignedDriverToInputMap};
-        }
-        _assignedDriverToInputMap[entry.key] = port;
+        (_driverInputOverrides ??= {})[entry.key] = port;
       }
     }
     for (final conditional in conditionals) {
@@ -105,24 +137,45 @@ abstract class Conditional {
   /// Updates the value of [_driverValueOverrideMap] and passes it down to all
   /// sub-[Conditional]s as well.
   @internal
-  void updateOverrideMap(Map<Logic, LogicValue> driverValueOverrideMap) {
+  void updateOverrideMap(
+      Map<Logic, SampledDriverValue> driverValueOverrideMap) {
     // this is for always_ff pre-tick values
     _driverValueOverrideMap = driverValueOverrideMap;
+    resetDriverReaders();
     for (final conditional in conditionals) {
       conditional.updateOverrideMap(driverValueOverrideMap);
     }
   }
 
+  /// Discards [DriverValueReader]s cached by this [Conditional], because how
+  /// its drivers are read has changed.
+  @protected
+  @internal
+  void resetDriverReaders() {}
+
   /// Gets the value that should be used for execution for the input port
   /// associated with [driver].
   @protected
-  LogicValue driverValue(Logic driver) =>
-      _driverValueOverrideMap[driverInput(driver)] ??
-      _assignedDriverToInputMap[driver]!.value;
+  LogicValue driverValue(Logic driver) {
+    final input = driverInput(driver);
+    return _driverValueOverrideMap[input]?.value ?? input.value;
+  }
+
+  /// Gets a [DriverValueReader] of [driver], which a [Conditional] can keep to
+  /// read the value that [driverValue] would return without looking it up.
+  ///
+  /// Readers must be discarded in [resetDriverReaders].
+  @protected
+  @internal
+  DriverValueReader driverReader(Logic driver) {
+    final input = driverInput(driver);
+    return DriverValueReader(input, _driverValueOverrideMap[input]);
+  }
 
   /// Gets the input port associated with [driver].
   @protected
-  Logic driverInput(Logic driver) => _assignedDriverToInputMap[driver]!;
+  Logic driverInput(Logic driver) =>
+      _driverInputOverrides?[driver] ?? _assignedDriverToInputMap[driver]!;
 
   /// Gets the output port associated with [receiver].
   @protected
@@ -132,7 +185,8 @@ abstract class Conditional {
   /// Gets the port registered for [driverOrReceiver] by the enclosing block.
   @internal
   Logic registeredPort(Logic driverOrReceiver) {
-    final port = _assignedDriverToInputMap[driverOrReceiver] ??
+    final port = _driverInputOverrides?[driverOrReceiver] ??
+        _assignedDriverToInputMap[driverOrReceiver] ??
         _assignedReceiverToOutputMap[driverOrReceiver];
     if (port == null) {
       throw StateError(

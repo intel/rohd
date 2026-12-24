@@ -6,7 +6,7 @@
 
 export 'case.dart';
 export 'combinational.dart';
-export 'conditional.dart';
+export 'conditional.dart' hide DriverValueReader, SampledDriverValue;
 export 'conditional_assign.dart';
 export 'conditional_group.dart' hide StructureConditionalGroup;
 export 'flop.dart';

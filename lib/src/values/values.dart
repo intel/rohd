@@ -8,6 +8,7 @@ library;
 
 import 'dart:collection';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 import 'package:rohd/rohd.dart';

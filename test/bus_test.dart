@@ -219,6 +219,40 @@ class SingleBitBusSubsetMod extends Module {
   }
 }
 
+/// Slices its own output inside the module, for a parent to slice it too.
+class OutputSliceChild extends Module {
+  OutputSliceChild(Logic a) : super(name: 'output_slice_child') {
+    a = addInput('a', a, width: 4);
+    final o = addOutput('o', width: 4)..gets(~a);
+    addOutput('o0') <= o[0];
+  }
+}
+
+class OutputSliceParent extends Module {
+  OutputSliceParent(Logic a) : super(name: 'output_slice_parent') {
+    a = addInput('a', a, width: 4);
+    final child = OutputSliceChild(a);
+    addOutput('o0') <= child.output('o0');
+    addOutput('parentO0') <= child.output('o')[0];
+  }
+}
+
+enum _SliceState { idle, busy, done }
+
+/// Selects bits of the only element of a rank-zero array, which is rendered as
+/// a part-select of the array.
+class RankZeroArraySliceModule extends Module {
+  RankZeroArraySliceModule(Logic a) : super(name: 'rank_zero_array_slice') {
+    a = addInput('a', a, width: 2);
+    final state = TypedLogicArray<LogicEnum<_SliceState>, LogicValue>(
+        [], LogicEnum<_SliceState>(_SliceState.values).clone,
+        name: 'state');
+    state.elements.first <= a;
+    addOutput('b0') <= state.elements.first[0] ^ a[1];
+    addOutput('b1') <= state.elements.first[1] ^ a[0];
+  }
+}
+
 void main() {
   tearDown(() async {
     await Simulator.reset();
@@ -236,6 +270,100 @@ void main() {
       Vector({'oneBit': 1}, {'result': 1}),
     ];
 
+    await SimCompare.checkFunctionalVector(mod, vectors);
+    SimCompare.checkIverilogVector(mod, vectors);
+  });
+
+  test('slices and concatenations track random changes to their inputs', () {
+    final random = Random(3);
+    LogicValue randomValue(int width) => LogicValue.ofString(
+        List.generate(width, (_) => '01xz'[random.nextInt(4)]).join());
+
+    // a bus wider than an int, so slices span small and big values
+    final bus = Logic(width: 130);
+    final ranges = [
+      for (final (start, end) in [
+        (0, 0), (5, 5), (63, 63), (64, 64), (129, 129), (0, 7), (60, 70),
+        (64, 127), (0, 129), (9, 2), (70, 60), //
+      ])
+        (start, end, bus.slice(end, start)),
+    ];
+    final parts = [Logic(width: 3), Logic(width: 70), Logic(), Logic(width: 5)];
+    final concatenated = parts.rconcat();
+
+    for (var step = 0; step < 300; step++) {
+      // mostly change a few bits of the bus, sometimes all of it
+      var busValue = step % 10 == 0 ? randomValue(130) : bus.value;
+      if (step % 10 != 0) {
+        for (var change = 0; change < 1 + random.nextInt(3); change++) {
+          busValue = busValue.withSet(random.nextInt(130), randomValue(1));
+        }
+      }
+      bus.put(busValue);
+      for (final (start, end, slice) in ranges) {
+        expect(slice.value, equals(busValue.slice(end, start)),
+            reason: 'bus[$end:$start] at step $step');
+      }
+
+      final part = parts[random.nextInt(parts.length)];
+      part.put(randomValue(part.width));
+      expect(concatenated.value,
+          equals(parts.map((p) => p.value).toList().rconcat()),
+          reason: 'concatenation at step $step');
+    }
+  });
+
+  test('repeated slices of a signal share one bus subset', () {
+    final a = Logic(width: 8);
+
+    final bit = a[3];
+    expect(a[3], same(bit));
+    expect(a.slice(3, 3), same(bit));
+    expect(a.getRange(3, 4), same(bit));
+    expect(a.getRange(2, 6), same(a.slice(5, 2)));
+    expect(a.slice(2, 5), isNot(same(a.slice(5, 2))));
+  });
+
+  test('a slice in a structure is not reused for another structure', () {
+    final a = Logic(width: 8);
+    final first = LogicStructure([a.slice(3, 0)]);
+    final second = LogicStructure([a.slice(3, 0)]);
+    expect(second.elements.first, isNot(same(first.elements.first)));
+    a.put(0x5a);
+    expect(second.value.toInt(), 0xa);
+  });
+
+  test('an enum driven by a slice does not constrain other users of it', () {
+    final a = Logic(width: 4);
+    LogicEnum<_SliceState>(_SliceState.values, width: 2) <= a.slice(1, 0);
+    final other = a.slice(1, 0);
+    a.put(3);
+    expect(other.value, LogicValue.ofInt(3, 2),
+        reason: '3 is not a legal enum value, but only the enum is X');
+  });
+
+  test('selects of a rank-zero array element generate legal SV', () async {
+    final mod = RankZeroArraySliceModule(Logic(width: 2));
+    await mod.build();
+
+    expect(mod.dumpSystemVerilog(), isNot(contains('][')));
+    final vectors = [
+      for (final a in [0, 1, 2])
+        Vector({'a': a}, {'b0': (a ^ (a >> 1)) & 1, 'b1': (a ^ (a >> 1)) & 1}),
+    ];
+    await SimCompare.checkFunctionalVector(mod, vectors);
+    SimCompare.checkIverilogVector(mod, vectors);
+  });
+
+  test('output port slices inside and outside a module stay separate',
+      () async {
+    final mod = OutputSliceParent(Logic(width: 4));
+    await mod.build();
+
+    final vectors = [
+      for (final a in [0, 1, 0xe, 0xf])
+        Vector({'a': a}, {'o0': ~a & 1, 'parentO0': ~a & 1}),
+    ];
     await SimCompare.checkFunctionalVector(mod, vectors);
     SimCompare.checkIverilogVector(mod, vectors);
   });

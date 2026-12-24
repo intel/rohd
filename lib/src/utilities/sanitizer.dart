@@ -38,7 +38,7 @@ abstract class Sanitizer {
   /// `auto_`, and `auto__`.
   static String sanitizeCpp(String initialName) {
     var newName = _sanitizeCharacters(initialName);
-    final keywordBase = newName.replaceFirst(RegExp(r'_+$'), '');
+    final keywordBase = newName.replaceFirst(_trailingUnderscores, '');
     if (_reservedCppKeywords.contains(keywordBase) ||
         _reservedSVKeywords.contains(keywordBase)) {
       newName += '_';
@@ -47,14 +47,35 @@ abstract class Sanitizer {
   }
 
   static String _sanitizeCharacters(String initialName) {
-    var newName = initialName.replaceAll(RegExp('[^a-zA-Z0-9_]'), '_');
-    if (newName.startsWith(RegExp('[0-9]'))) {
-      newName = 's$newName';
-    }
-    if (newName.isEmpty) {
+    if (initialName.isEmpty) {
       return 'empty_';
     }
+    var newName = _hasOnlyIdentifierCharacters(initialName)
+        ? initialName
+        : initialName.replaceAll(_nonIdentifierCharacter, '_');
+    final first = newName.codeUnitAt(0);
+    if (first >= 0x30 && first <= 0x39) {
+      newName = 's$newName';
+    }
     return newName;
+  }
+
+  static final RegExp _trailingUnderscores = RegExp(r'_+$');
+
+  static final RegExp _nonIdentifierCharacter = RegExp('[^a-zA-Z0-9_]');
+
+  /// Whether [name] contains only ASCII letters, digits and underscores.
+  static bool _hasOnlyIdentifierCharacters(String name) {
+    for (var i = 0; i < name.length; i++) {
+      final code = name.codeUnitAt(i);
+      if (!((code >= 0x61 && code <= 0x7a) ||
+          (code >= 0x41 && code <= 0x5a) ||
+          (code >= 0x30 && code <= 0x39) ||
+          code == 0x5f)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   static const Set<String> _reservedCppKeywords = {

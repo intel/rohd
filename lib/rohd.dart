@@ -12,7 +12,7 @@ export 'src/diagnostics/diagnostics.dart';
 export 'src/exceptions/exceptions.dart';
 export 'src/external.dart';
 export 'src/finite_state_machine.dart';
-export 'src/fst/fst_block_reader.dart';
+export 'src/fst/fst_block_reader.dart' hide decodeFstSignalChanges;
 export 'src/fst/fst_types.dart';
 export 'src/fst/fst_waveform_query.dart';
 export 'src/fst/fst_writer.dart';

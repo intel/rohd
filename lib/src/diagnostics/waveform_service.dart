@@ -118,8 +118,21 @@ class WaveformService extends ArtifactProducingService {
   /// Maps each captured [Logic] to its writer-specific signal handle.
   final Map<Logic, Object> _signalHandles = <Logic, Object>{};
 
+  /// The first captured signal of each value, keyed by
+  /// [Logic.valueIdentity], whose changes are written for every signal that
+  /// shares that value.
+  final Map<Object, Logic> _representatives = <Object, Logic>{};
+
+  /// The other captured signals sharing each representative's value, which
+  /// are declared as aliases of it.
+  final Map<Logic, List<Logic>> _aliasesOf = <Logic, List<Logic>>{};
+
   /// Signals that changed during the current simulation timestamp.
   final Set<Logic> _changedThisTimestamp = HashSet<Logic>();
+
+  /// Signals tracked only for [WaveformDataService], such as constants and
+  /// ports of inline submodules, that changed during the current timestamp.
+  final Set<Logic> _streamedOnlyChangedThisTimestamp = HashSet<Logic>();
 
   /// The timestamp currently being accumulated.
   int _currentDumpingTimestamp = Simulator.time;
@@ -253,8 +266,9 @@ class WaveformService extends ArtifactProducingService {
     _writer = _createWriter();
     _collectSignals(module);
     _writer.finishDeclarations(
-      _signalHandles.entries.map(
-        (entry) => WaveformInitialValue(entry.value, _binaryValue(entry.key)),
+      _representatives.values.map(
+        (signal) =>
+            WaveformInitialValue(_signalHandles[signal]!, _binaryValue(signal)),
       ),
       timestamp: Simulator.time,
     );
@@ -274,10 +288,23 @@ class WaveformService extends ArtifactProducingService {
       for (final signal in _signalHandles.keys) {
         _dataService!.recordLogicChange(signal, Simulator.time);
       }
+      // DevTools also shows signals that are not written to the waveform,
+      // so record their values for it alone.
+      for (final signal in _dataService!.trackedLogics.toList()) {
+        if (_signalHandles.containsKey(signal)) {
+          continue;
+        }
+        _dataService!.recordLogicChange(signal, Simulator.time);
+        if (signal is! Const) {
+          signal.addChangedCallback(
+              () => _streamedOnlyChangedThisTimestamp.add(signal));
+        }
+      }
     }
 
     Simulator.preTick.listen((_) {
       if (Simulator.time != _currentDumpingTimestamp) {
+        _recordStreamedOnlyChanges(_currentDumpingTimestamp);
         if (_changedThisTimestamp.isNotEmpty) {
           _captureTimestamp(_currentDumpingTimestamp);
         }
@@ -287,6 +314,7 @@ class WaveformService extends ArtifactProducingService {
     });
 
     Simulator.registerEndOfSimulationAction(() async {
+      _recordStreamedOnlyChanges(Simulator.time);
       _captureTimestamp(Simulator.time);
       await _terminate();
       onSimulationEnd();
@@ -411,14 +439,32 @@ class WaveformService extends ArtifactProducingService {
         initialName: baseName,
         reserved: sig.isPort,
       );
-      final handle = _writer.declareSignal(signalName, sig.width,
-          direction: _directionOf(sig));
-      _signalHandles[sig] = handle;
+      final writer = _writer;
+      final representative = writer is AliasingWaveformWriter
+          ? _representatives[sig.valueIdentity]
+          : null;
+      if (representative != null) {
+        // Signals sharing a value are declared once and aliased.
+        _signalHandles[sig] = (writer as AliasingWaveformWriter).declareAlias(
+            signalName, _signalHandles[representative]!,
+            direction: _directionOf(sig));
+        _aliasesOf.putIfAbsent(representative, () => []).add(sig);
+      } else {
+        _signalHandles[sig] = writer.declareSignal(signalName, sig.width,
+            direction: _directionOf(sig));
+        _representatives[sig.valueIdentity] = sig;
+        void noteChanged() => _changedThisTimestamp.add(sig);
+        // A structure changes when any of its leaves does; watching them
+        // avoids maintaining a packed copy of it on every element glitch.
+        if (sig is LogicStructure) {
+          for (final leaf in sig.leafElements) {
+            leaf.addChangedCallback(noteChanged);
+          }
+        } else {
+          sig.addChangedCallback(noteChanged);
+        }
+      }
       onSignalCollected(sig);
-
-      sig.changed.listen((_) {
-        _changedThisTimestamp.add(sig);
-      });
     }
 
     for (final subModule in module.subModules) {
@@ -451,6 +497,20 @@ class WaveformService extends ArtifactProducingService {
     return true;
   }
 
+  /// Records the values of signals tracked only for [WaveformDataService]
+  /// that changed at [timestamp].
+  void _recordStreamedOnlyChanges(int timestamp) {
+    if (_streamedOnlyChangedThisTimestamp.isEmpty) {
+      return;
+    }
+    if (_isInRecordingWindow(timestamp)) {
+      for (final signal in _streamedOnlyChangedThisTimestamp) {
+        _dataService?.recordLogicChange(signal, timestamp);
+      }
+    }
+    _streamedOnlyChangedThisTimestamp.clear();
+  }
+
   void _captureTimestamp(int timestamp) {
     if (!_isInRecordingWindow(timestamp)) {
       _changedThisTimestamp.clear();
@@ -458,11 +518,16 @@ class WaveformService extends ArtifactProducingService {
     }
 
     _writeWindowSnapshotIfNeeded(timestamp);
-    final snapshot = Set<Logic>.of(_changedThisTimestamp);
-    final changes = <WaveformValueChange>[
-      for (final sig in snapshot)
-        WaveformValueChange(_signalHandles[sig]!, _binaryValue(sig)),
-    ];
+    final snapshot = <Logic>{};
+    final changes = <WaveformValueChange>[];
+    for (final sig in _changedThisTimestamp) {
+      changes.add(WaveformValueChange(_signalHandles[sig]!, _binaryValue(sig)));
+      snapshot.add(sig);
+      final aliases = _aliasesOf[sig];
+      if (aliases != null) {
+        snapshot.addAll(aliases);
+      }
+    }
 
     if (changes.isNotEmpty) {
       _writer.emitValueChanges(timestamp, changes);
@@ -487,7 +552,7 @@ class WaveformService extends ArtifactProducingService {
 
     final snapshot = Set<Logic>.of(_signalHandles.keys);
     _writer.emitValueChanges(startTime!, [
-      for (final signal in snapshot)
+      for (final signal in _representatives.values)
         WaveformValueChange(_signalHandles[signal]!, _binaryValue(signal))
     ]);
     _hasWrittenWindowSnapshot = true;
@@ -499,10 +564,23 @@ class WaveformService extends ArtifactProducingService {
     onTimestampCapture(startTime!, snapshot);
   }
 
-  String _binaryValue(Logic signal) => signal.value.reversed
-      .toList()
-      .map((e) => e.toString(includeWidth: false))
-      .join();
+  String _binaryValue(Logic signal) {
+    final value = signal.value;
+    final bits = value.toBinaryString();
+    if (bits.isEmpty) {
+      return '0';
+    }
+    if (format == WaveOutputFormat.fst || !value.isValid) {
+      return bits;
+    }
+
+    // VCD extends a valid value with zeros, so its leading zeros are redundant.
+    var firstOne = 0;
+    while (firstOne < bits.length - 1 && bits.codeUnitAt(firstOne) == 0x30) {
+      firstOne++;
+    }
+    return firstOne == 0 ? bits : bits.substring(firstOne);
+  }
 
   Future<void> _terminate() => _writer.close();
 

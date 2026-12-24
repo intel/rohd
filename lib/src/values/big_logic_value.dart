@@ -47,13 +47,8 @@ class _BigLogicValue extends LogicValue {
 
   BigInt get _mask => _maskOfWidth(width);
   static final Map<int, BigInt> _masksOfWidth = HashMap();
-  static BigInt _maskOfWidth(int width) {
-    if (!_masksOfWidth.containsKey(width)) {
-      _masksOfWidth[width] =
-          ((BigInt.one << width) - BigInt.one).toUnsigned(width);
-    }
-    return _masksOfWidth[width]!;
-  }
+  static BigInt _maskOfWidth(int width) => _masksOfWidth[width] ??=
+      ((BigInt.one << width) - BigInt.one).toUnsigned(width);
 
   /// Constructs a new [_BigLogicValue], intended to hold values
   /// with more than [INT_BITS] bits.

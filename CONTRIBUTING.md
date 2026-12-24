@@ -95,6 +95,22 @@ To require both tools when validating a local installation, run:
 ROHD_REQUIRE_SYSTEMC=1 ROHD_REQUIRE_VERILATOR=1 dart test test/systemc_simcompare_test.dart test/systemc_ffi_cosim_test.dart test/verilator_compilation_test.dart
 ```
 
+GTKWave's `fst2vcd` converter is optional. FST tests use it to check ROHD's
+FST output with an independent reader and are skipped when it is not on
+`PATH`. Install it with:
+
+```shell
+bash tool/gh_actions/install_gtkwave.sh
+```
+
+On Debian/Ubuntu, this installs the `gtkwave` package. Homebrew no longer
+packages GTKWave, so on macOS the script builds only `fst2vcd` from pinned
+GTKWave 3.3.116 sources, which requires the Xcode Command Line Tools. It
+installs to `~/.local/bin`; set `FST2VCD_INSTALL_PREFIX` to choose another
+prefix. If that directory is not on your `PATH`, the script prints the
+command to add it; put that command in your shell configuration to use
+`fst2vcd` in future shells.
+
 Node.js 24 is optional for running tests on the Node platform. On macOS with
 [Homebrew](https://brew.sh/) or on Debian/Ubuntu, install it with:
 

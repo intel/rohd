@@ -485,4 +485,73 @@ void main() {
 
     expect(changeCount, 2);
   });
+
+  // Two signals change in the reverse of the order in which they were first
+  // watched, a third changes and then returns to its value at the start of
+  // the tick, and a net changes through its driver.
+  test('changed events follow watch order and skip unchanged signals',
+      () async {
+    final first = Logic()..put(0);
+    final second = Logic()..put(0);
+    final restored = Logic()..put(0);
+    final driver = Logic()..put(0);
+    final net = LogicNet()..gets(driver);
+
+    final events = <String>[];
+    first.changed.listen((_) => events.add('first'));
+    second.changed.listen((_) => events.add('second'));
+    restored.changed.listen((_) => events.add('restored'));
+    net.changed.listen((_) => events.add('net'));
+
+    Simulator.registerAction(10, () {
+      restored.put(1);
+      second.put(1);
+      driver.put(1);
+      first.put(1);
+      restored.put(0);
+    });
+    await Simulator.run();
+
+    expect(events, ['first', 'second', 'net']);
+  });
+
+  // A changed listener drives a signal that was watched after it, as a
+  // behavioral model might, and that signal reports the change in the same
+  // tick.
+  test('a signal put by a changed listener reports its change', () async {
+    final trigger = Logic()..put(0);
+    final follower = Logic()..put(0);
+    trigger.changed.listen((_) => follower.put(trigger.value));
+
+    final followerChanges = <int>[];
+    follower.changed.listen((_) => followerChanges.add(Simulator.time));
+
+    Simulator.registerAction(10, () => trigger.put(1));
+    Simulator.registerAction(20, () => trigger.put(0));
+    await Simulator.run();
+
+    expect(followerChanges, [10, 20]);
+  });
+
+  // A callback added before the signal is connected keeps firing once per
+  // changed tick from the wire it is connected to.
+  test('changed callbacks follow a later connection', () async {
+    final driver = Logic()..put(0);
+    final receiver = Logic();
+    final calls = <int>[];
+    receiver.addChangedCallback(() => calls.add(Simulator.time));
+    receiver <= driver;
+
+    Simulator.registerAction(10, () => driver.put(1));
+    Simulator.registerAction(20, () => driver.put(1));
+    Simulator.registerAction(30, () {
+      driver
+        ..put(0)
+        ..put(1);
+    });
+    Simulator.registerAction(40, () => driver.put(0));
+    await Simulator.run();
+
+    expect(calls, [10, 40]);
+  });
 }

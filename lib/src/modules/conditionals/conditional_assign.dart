@@ -9,6 +9,7 @@
 
 import 'package:meta/meta.dart';
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/modules/conditionals/conditional.dart';
 import 'package:rohd/src/modules/conditionals/ssa.dart';
 
 /// An assignment that only happens under certain conditions.
@@ -70,6 +71,14 @@ class ConditionalAssign extends Conditional {
   /// A cached copy of the result of [receiverOutput] to save on lookups.
   late final Logic _receiverOutput = receiverOutput(receiver);
 
+  /// A cached reader of [driver] to save on lookups.
+  DriverValueReader? _driverReader;
+
+  @override
+  @protected
+  @internal
+  void resetDriverReaders() => _driverReader = null;
+
   @override
   @protected
   void execute(Set<Logic>? drivenSignals,
@@ -78,7 +87,7 @@ class ConditionalAssign extends Conditional {
       guard(driver);
     }
 
-    final currentValue = driverValue(driver);
+    final currentValue = (_driverReader ??= driverReader(driver)).value;
 
     try {
       _receiverOutput.put(currentValue);
