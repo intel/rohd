@@ -224,8 +224,11 @@ class _SmallLogicValue extends LogicValue {
 
     // if uppermost bit is invalid, then turn the shifted bits into X's
     if (!upperMostBit.isValid) {
-      // for affected bits of value: zero out value
+      // for affected bits of value: zero out value, unless the sign is z
       value &= _mask >>> shamt;
+      if (upperMostBit == LogicValue.z) {
+        value |= upperMask;
+      }
 
       // for affected bits of invalid: make sure they are high
       invalid |= upperMask;
