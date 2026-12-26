@@ -14,6 +14,7 @@ import 'package:rohd/rohd.dart';
 import 'package:rohd/src/collections/duplicate_detection_set.dart';
 import 'package:rohd/src/collections/traverseable_collection.dart';
 import 'package:rohd/src/modules/conditionals/always.dart';
+import 'package:rohd/src/modules/conditionals/conditional.dart';
 import 'package:rohd/src/utilities/sanitizer.dart';
 
 /// A tracking construct for triggers of [Sequential]s.
@@ -314,8 +315,8 @@ class Sequential extends Always {
 
   /// A map from input [Logic]s to the values that should be used for
   /// computations on the edge.
-  final Map<Logic, LogicValue> _inputToPreTickInputValuesMap =
-      HashMap<Logic, LogicValue>();
+  final Map<Logic, SampledDriverValue> _inputToPreTickInputValuesMap =
+      HashMap<Logic, SampledDriverValue>();
 
   /// Keeps track of whether the clock has glitched and an [_execute] is
   /// necessary.
@@ -342,8 +343,13 @@ class Sequential extends Always {
       return false;
     }
 
-    _inputToPreTickInputValuesMap[driverInput] =
-        overrideValue ?? driverInput.value;
+    final value = overrideValue ?? driverInput.value;
+    final sample = _inputToPreTickInputValuesMap[driverInput];
+    if (sample == null) {
+      _inputToPreTickInputValuesMap[driverInput] = SampledDriverValue(value);
+    } else {
+      sample.value = value;
+    }
     return true;
   }
 

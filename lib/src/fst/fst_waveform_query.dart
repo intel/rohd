@@ -89,6 +89,42 @@ class FstWaveformQuery {
     return coalesced;
   }
 
+  /// Returns the value of every signal at or immediately before [time],
+  /// indexed by handle index (0-based), as [valueAt] would return for each.
+  ///
+  /// Reads at most one flushed block, so a snapshot of every signal costs
+  /// about as much as one [valueAt].
+  List<String?> valuesAt(int time) {
+    final values = List<String?>.filled(writer.signalCount, null);
+
+    final blocks = writer.blockIndex;
+    for (var index = blocks.length - 1; index >= 0; index--) {
+      final block = blocks[index];
+      if (block.startTime > time) {
+        continue;
+      }
+      values.setAll(0, _reader.readBlockFrame(block));
+      final blockChanges =
+          _reader.readBlock(block, endTime: time, includeFrame: false);
+      for (final MapEntry(key: handleIndex, value: changes)
+          in blockChanges.entries) {
+        if (changes.isNotEmpty) {
+          values[handleIndex] = changes.last.value;
+        }
+      }
+      break;
+    }
+
+    // Unflushed changes are newer than every flushed block.
+    for (var handleIndex = 0; handleIndex < values.length; handleIndex++) {
+      final hotChanges = writer.queryHotBuffer(handleIndex, 0, time);
+      if (hotChanges.isNotEmpty) {
+        values[handleIndex] = hotChanges.last.value;
+      }
+    }
+    return values;
+  }
+
   /// Returns [signal]'s value at or immediately before [time].
   ///
   /// Returns `null` when the writer has not emitted a value for [signal].

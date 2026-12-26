@@ -12,9 +12,11 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/executable.dart';
 import 'package:rohd/src/utilities/vcd_parser.dart';
 import 'package:test/test.dart';
 
@@ -236,6 +238,125 @@ void main() {
       File(path).deleteSync();
     });
 
+    // Each encoding, with two changes to one signal at one time, reads back
+    // the same before and after its block is written.
+    test('unflushed and flushed changes decode every value encoding', () {
+      const path = '$_tempDumpDir/fst_encodings_test.fst';
+      Directory(_tempDumpDir).createSync(recursive: true);
+
+      final writer = FstWriter(path)..pushScope('top');
+      final bit = writer.declareSignal('bit', 1);
+      final bus = writer.declareSignal('bus', 10);
+      final real = writer.declareSignal('real', 64, varType: FstVarType.real);
+      writer
+        ..popScope()
+        ..writeHeader();
+      final expected = {
+        bit: [(0, '0'), (3, 'z'), (3, '1'), (7, 'x')],
+        bus: [(0, '0000000000'), (3, '10x0z10101'), (7, '1111100000')],
+        real: [(3, '2.5'), (7, '-1.0')],
+      };
+      for (final time in [0, 3, 7]) {
+        for (final MapEntry(key: signal, value: changes) in expected.entries) {
+          for (final (changeTime, value) in changes) {
+            if (changeTime == time) {
+              writer.emitValueChange(time, signal, value);
+            }
+          }
+        }
+      }
+
+      final query = FstWaveformQuery(writer);
+      List<(int, String)> changesOf(FstSignalHandle signal) => query
+          .changes(signal, startTime: 0, endTime: 7)
+          .map((change) => (change.time, change.value))
+          .toList();
+      final unflushed = {
+        for (final signal in expected.keys) signal: changesOf(signal)
+      };
+      writer.flushBlock();
+      for (final MapEntry(key: signal, value: changes) in expected.entries) {
+        // Queries keep the last change at each time.
+        final lastAtEachTime = {for (final (t, v) in changes) t: v};
+        final expectedChanges = [
+          for (final MapEntry(key: t, value: v) in lastAtEachTime.entries)
+            (t, v)
+        ];
+        expect(unflushed[signal], expectedChanges, reason: 'unflushed');
+        expect(changesOf(signal), expectedChanges, reason: 'flushed');
+      }
+
+      writer.finish();
+      File(path).deleteSync();
+    });
+
+    // Random changes over several small blocks and the unflushed buffer,
+    // including repeated changes at one time and signals that never change.
+    test('valuesAt matches valueAt for every signal at every time', () {
+      const path = '$_tempDumpDir/fst_values_at_test.fst';
+      Directory(_tempDumpDir).createSync(recursive: true);
+
+      final writer = FstWriter(
+        path,
+        config: const FstWriterConfig(maxChangesPerBlock: 7),
+      )..pushScope('top');
+      final signals = [
+        writer.declareSignal('bit', 1),
+        writer.declareSignal('bus', 6),
+        writer.declareSignal('quiet', 3),
+        writer.declareSignal('real', 64, varType: FstVarType.real),
+      ];
+      writer
+        ..popScope()
+        ..writeHeader();
+
+      final random = Random(7);
+      String randomValue(FstSignalHandle signal) => switch (signal) {
+            _ when signal == signals[0] => '01xz'[random.nextInt(4)],
+            _ when signal == signals[1] =>
+              List.generate(6, (_) => '01x'[random.nextInt(3)]).join(),
+            _ => '${random.nextInt(9)}.5',
+          };
+      for (var time = 5; time <= 100; time += 5) {
+        for (var change = random.nextInt(4); change > 0; change--) {
+          final signal =
+              [signals[0], signals[1], signals[3]][random.nextInt(3)];
+          writer.emitValueChange(time, signal, randomValue(signal));
+        }
+      }
+      expect(writer.blockIndex.length, greaterThan(2));
+
+      final query = FstWaveformQuery(writer);
+      for (var time = 0; time <= 105; time++) {
+        expect(
+          query.valuesAt(time),
+          [for (final signal in signals) query.valueAt(signal, time)],
+          reason: 'time $time',
+        );
+      }
+
+      writer.finish();
+      File(path).deleteSync();
+    });
+
+    test('rejects a change earlier than the previous one', () {
+      const path = '$_tempDumpDir/fst_time_order_test.fst';
+      Directory(_tempDumpDir).createSync(recursive: true);
+
+      final writer = FstWriter(path)..pushScope('top');
+      final signal = writer.declareSignal('signal', 1);
+      writer
+        ..popScope()
+        ..writeHeader()
+        ..emitValueChange(5, signal, '1')
+        ..flushBlock();
+      expect(() => writer.emitValueChange(4, signal, '0'), throwsArgumentError);
+      writer
+        ..emitValueChange(5, signal, '0')
+        ..finish();
+      File(path).deleteSync();
+    });
+
     test('query changes exclude unchanged frame samples across blocks', () {
       const path = '$_tempDumpDir/fst_query_quiet_signal.fst';
       Directory(_tempDumpDir).createSync(recursive: true);
@@ -397,6 +518,82 @@ void main() {
       writer.finish();
     });
 
+    test('default block limit scales with the declared signal count', () {
+      const signalCount = 2048;
+      for (final (config, limit) in [
+        (
+          const FstWriterConfig(),
+          FstWriterConfig.defaultChangesPerSignalPerBlock * signalCount,
+        ),
+        (const FstWriterConfig(maxChangesPerBlock: 4096), 4096),
+      ]) {
+        const path = '$_tempDumpDir/fst_adaptive_block_limit.fst';
+        Directory(_tempDumpDir).createSync(recursive: true);
+        final writer = FstWriter(path, config: config)..pushScope('top');
+        final signals = [
+          for (var i = 0; i < signalCount; i++)
+            writer.declareSignal('signal$i', 1),
+        ];
+        writer
+          ..popScope()
+          ..writeHeader();
+        expect(writer.blockChangeLimit, equals(limit));
+
+        for (var i = 0; i < limit - 1; i++) {
+          writer.emitValueChange(i, signals[i % signalCount], '1');
+        }
+        expect(writer.blockIndex, isEmpty,
+            reason: 'no flush before $limit changes');
+        writer.emitValueChange(limit, signals.first, '0');
+        expect(writer.blockIndex, hasLength(1),
+            reason: 'flush at $limit changes');
+
+        writer.finish();
+        File(path).deleteSync();
+      }
+    });
+
+    test('block frames carry the latest value of every signal', () {
+      const path = '$_tempDumpDir/fst_frame_carry_over.fst';
+      Directory(_tempDumpDir).createSync(recursive: true);
+      final file = File(path);
+      addTearDown(() {
+        if (file.existsSync()) {
+          file.deleteSync();
+        }
+      });
+
+      final writer = FstWriter(
+        path,
+        config: const FstWriterConfig(maxChangesPerBlock: 1),
+      )..pushScope('top');
+      final bus = writer.declareSignal('bus', 8);
+      final real = writer.declareSignal('real', 64, varType: FstVarType.real);
+      final quiet = writer.declareSignal('quiet', 4);
+      writer
+        ..popScope()
+        ..writeHeader()
+        ..emitValueChange(0, bus, '00000001')
+        ..emitValueChange(5, real, '1.5')
+        ..emitValueChange(10, bus, '1')
+        ..emitValueChange(15, quiet, '0101');
+
+      final reader = FstBlockReader(path, writer.signalInfoList);
+      final frames = [
+        for (final block in writer.blockIndex) reader.readBlockFrame(block),
+      ];
+      expect(
+        frames,
+        equals([
+          ['xxxxxxxx', '0.0', 'xxxx'],
+          ['00000001', '0.0', 'xxxx'],
+          ['00000001', '1.5', 'xxxx'],
+          ['1xxxxxxx', '1.5', 'xxxx'],
+        ]),
+      );
+      writer.finish();
+    });
+
     test(
       'fst2vcd preserves an eight-bit change at the default block boundary',
       () {
@@ -440,7 +637,7 @@ void main() {
           isTrue,
         );
       },
-      skip: Process.runSync('which', ['fst2vcd']).exitCode != 0,
+      skip: !executableExists('fst2vcd'),
     );
 
     test(
@@ -498,7 +695,7 @@ void main() {
         }
         expect(mismatches, isEmpty);
       },
-      skip: Process.runSync('which', ['fst2vcd']).exitCode != 0,
+      skip: !executableExists('fst2vcd'),
     );
 
     test(
@@ -527,7 +724,7 @@ void main() {
           isTrue,
         );
       },
-      skip: Process.runSync('which', ['fst2vcd']).exitCode != 0,
+      skip: !executableExists('fst2vcd'),
     );
 
     test('writes valid header block', () {
@@ -830,8 +1027,7 @@ void main() {
       expect(blocks.containsKey(4), isTrue, reason: 'hierarchy block');
 
       // Validate with fst2vcd (GTKWave tool) if available.
-      final fst2vcd = Process.runSync('which', ['fst2vcd']);
-      if (fst2vcd.exitCode == 0) {
+      if (executableExists('fst2vcd')) {
         final result = Process.runSync('fst2vcd', [fstFile.path]);
         expect(
           result.exitCode,

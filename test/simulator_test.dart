@@ -32,6 +32,58 @@ void main() {
     expect(actionTaken, equals(true));
   });
 
+  test('Simulator.wait completes after the requested simulation time',
+      () async {
+    final times = <int>[];
+    final flow = () async {
+      await Simulator.wait(5);
+      times.add(Simulator.time);
+      await Simulator.wait(10);
+      times.add(Simulator.time);
+      await Simulator.wait(0);
+      times.add(Simulator.time);
+    }();
+    Simulator.registerAction(100, () {});
+    await Simulator.run();
+    await flow;
+    expect(times, equals([5, 15, 15]));
+  });
+
+  test('Simulator.wait supports multiple concurrent waits', () async {
+    final events = <String>[];
+    final flowA = () async {
+      await Simulator.wait(20);
+      events.add('A@${Simulator.time}');
+    }();
+    final flowB = () async {
+      await Simulator.wait(10);
+      events.add('B@${Simulator.time}');
+    }();
+    final flowC = () async {
+      await Simulator.wait(10);
+      events.add('C@${Simulator.time}');
+    }();
+    Simulator.registerAction(100, () {});
+    await Simulator.run();
+    await Future.wait([flowA, flowB, flowC]);
+    expect(events, equals(['B@10', 'C@10', 'A@20']));
+  });
+
+  test('Simulator.wait with a negative delay throws', () async {
+    Object? thrown;
+    Simulator.registerAction(5, () {
+      try {
+        // Fails synchronously, so there is no Future to await.
+        // ignore: discarded_futures
+        Simulator.wait(-1);
+      } on Object catch (e) {
+        thrown = e;
+      }
+    });
+    await Simulator.run();
+    expect(thrown, isA<SimulatorException>());
+  });
+
   test('simulator warns when run has no events', () async {
     final warnings = <LogRecord>[];
     final subscription = Simulator.logger.onRecord.listen((record) {
@@ -423,5 +475,46 @@ void main() {
 
     expect(endOfTickActionTaken, isTrue);
     expect(numStartTicks, equals(2));
+  });
+
+  group('runUntil', () {
+    test('pauses without ending, then continues', () async {
+      final ran = <int>[];
+      var endActionRan = false;
+      for (final t in [10, 20, 30]) {
+        Simulator.registerAction(t, () => ran.add(t));
+      }
+      Simulator.registerEndOfSimulationAction(() => endActionRan = true);
+
+      await Simulator.runUntil(20);
+
+      expect(ran, equals([10, 20]));
+      expect(Simulator.time, equals(20));
+      expect(Simulator.simulationHasEnded, isFalse);
+      expect(endActionRan, isFalse);
+      expect(Simulator.hasStepsRemaining(), isTrue);
+
+      // other activity can happen while paused
+      Simulator.registerAction(25, () => ran.add(25));
+
+      await Simulator.runUntil(25);
+      expect(ran, equals([10, 20, 25]));
+      expect(Simulator.simulationHasEnded, isFalse);
+
+      await Simulator.run();
+      expect(ran, equals([10, 20, 25, 30]));
+      expect(Simulator.simulationHasEnded, isTrue);
+      expect(endActionRan, isTrue);
+    });
+
+    test('ends the simulation if it runs out of steps first', () async {
+      var ran = false;
+      Simulator.registerAction(10, () => ran = true);
+
+      await Simulator.runUntil(100);
+
+      expect(ran, isTrue);
+      expect(Simulator.simulationHasEnded, isTrue);
+    });
   });
 }

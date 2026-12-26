@@ -19,7 +19,18 @@ part of 'signals.dart';
 /// differ from what was last taken are visited when a tick starts.
 class _WireLifecycle {
   static final List<WeakReference<_Wire>> _wires = [];
-  static final List<WeakReference<_Wire>> _changedWires = [];
+
+  /// Watched wires whose value is derived, which must be compared every tick
+  /// because their changes are not noted.
+  static final List<WeakReference<_Wire>> _watchedDerived = [];
+
+  /// Wires whose [_Wire.changed] stream has listeners, held strongly so that
+  /// a pending listener (such as a `nextPosedge` being awaited) still fires
+  /// when nothing else references the wire, until [Simulator.reset].
+  static final Set<_Wire> _listened = {};
+
+  /// The order in which the next watched wire emits changed events.
+  static int _nextWatchIndex = 0;
 
   /// Wires whose value may differ from their pre-tick value: those that are
   /// new or have changed since it was last taken.
@@ -64,6 +75,7 @@ class _WireLifecycle {
 
   /// Has the pre-tick value of [wire] taken at the next tick.
   static void noteValueMayDiffer(_Wire wire) {
+    _notedWhileEmitting?.add(wire);
     if (_stale.length >= _stalePruneAt) {
       _stale.removeWhere((reference) => reference.target == null);
       _stalePruneAt = _stale.length < 512 ? 1024 : 2 * _stale.length;
@@ -90,25 +102,91 @@ class _WireLifecycle {
 
   /// Registers [wire] to emit changed events at the end of each tick.
   static void watchChanged(_Wire wire) {
-    _changedWires.add(WeakReference(wire));
+    wire._watchIndex = _nextWatchIndex++;
+    if (wire._valueIsDerived) {
+      _watchedDerived.add(wire._self);
+    }
   }
+
+  /// Emits changed events for watched wires whose value differs from their
+  /// pre-tick value, in the order they were first watched.
+  ///
+  /// Every wire that changed during the tick has been noted in [_stale] since
+  /// the pre-tick values were taken, so only those, and watched derived wires,
+  /// need to be compared.
+  static void _emitChanged() {
+    final candidates = <_Wire>[];
+    for (final reference in _stale) {
+      final wire = reference.target;
+      if (wire != null &&
+          wire._changedBeingWatched &&
+          !wire._valueIsDerived &&
+          wire._lifecycleActive) {
+        candidates.add(wire);
+      }
+    }
+    _forEachLiveWire(_watchedDerived, (wire) {
+      if (wire._changedBeingWatched) {
+        candidates.add(wire);
+      }
+    });
+    candidates.sort((a, b) => a._watchIndex.compareTo(b._watchIndex));
+
+    // A listener may change a wire that is watched later, which is compared
+    // when its turn comes, as if every watched wire were visited in order.
+    _notedWhileEmitting = [];
+    for (var i = 0; i < candidates.length; i++) {
+      final wire = candidates[i];
+      final preTickValue = wire._preTickValue;
+      if (preTickValue != null && wire.value != preTickValue) {
+        final callbacks = wire._changedCallbacks;
+        if (callbacks != null) {
+          for (final callback in callbacks) {
+            callback();
+          }
+        }
+        if (wire._changedController.hasListener) {
+          wire._changedController
+              .add(LogicValueChanged(wire.value, preTickValue));
+        }
+      }
+
+      final noted = _notedWhileEmitting!;
+      if (noted.isNotEmpty) {
+        for (final late in noted) {
+          if (late._changedBeingWatched &&
+              !late._valueIsDerived &&
+              late._lifecycleActive &&
+              late._watchIndex > wire._watchIndex) {
+            var at = i + 1;
+            while (at < candidates.length &&
+                candidates[at]._watchIndex < late._watchIndex) {
+              at++;
+            }
+            candidates.insert(at, late);
+          }
+        }
+        noted.clear();
+      }
+    }
+    _notedWhileEmitting = null;
+  }
+
+  /// Wires noted as changed while changed events are being emitted.
+  static List<_Wire>? _notedWhileEmitting;
 
   static void _ensureSubscriptions() {
     _preTickSubscription ??= Simulator.preTick.listen((_) {
       _takePreTickValues();
     });
     _postTickSubscription ??= Simulator.postTick.listen((_) {
-      _forEachLiveWire(_changedWires, (wire) {
-        if (wire.value != wire._preTickValue && wire._preTickValue != null) {
-          wire._changedController
-              .add(LogicValueChanged(wire.value, wire._preTickValue!));
-        }
-      });
+      _emitChanged();
     });
 
     if (!_awaitingReset) {
       _awaitingReset = true;
       unawaited(Simulator.resetRequested.then((_) {
+        _listened.clear();
         _forEachLiveWire(_wires, (wire) {
           wire._preTickValue = wire.value;
         });
@@ -233,20 +311,41 @@ class _Wire {
   /// The controller remains open after wire adoption so existing listeners
   /// continue receiving forwarded [changed] events from the adopted wire.
   // ignore: close_sinks
-  final StreamController<LogicValueChanged> _changedController =
-      StreamController<LogicValueChanged>.broadcast(sync: true);
+  late final StreamController<LogicValueChanged> _changedController =
+      StreamController<LogicValueChanged>.broadcast(
+    sync: true,
+    onListen: () => _WireLifecycle._listened.add(this),
+    onCancel: () => _WireLifecycle._listened.remove(this),
+  );
 
   /// Tracks whether is being subscribed to by anything/anyone.
   bool _changedBeingWatched = false;
 
+  /// The order in which this wire emits changed events relative to other
+  /// watched wires.
+  int _watchIndex = 0;
+
   /// A [Stream] of [LogicValueChanged] events which triggers at most once
   /// per [Simulator] tick, iff the value of the [Logic] has changed.
   Stream<LogicValueChanged> get changed {
+    _watchChanged();
+    return _changedController.stream;
+  }
+
+  /// Callbacks run, in the order added, whenever [changed] would emit.
+  List<void Function()>? _changedCallbacks;
+
+  /// Runs [callback] whenever [changed] would emit, without creating events.
+  void _addChangedCallback(void Function() callback) {
+    _watchChanged();
+    (_changedCallbacks ??= []).add(callback);
+  }
+
+  void _watchChanged() {
     if (!_changedBeingWatched) {
       _changedBeingWatched = true;
       _WireLifecycle.watchChanged(this);
     }
-    return _changedController.stream;
   }
 
   /// The [value] of this signal before the most recent [Simulator.tick] had
@@ -275,6 +374,8 @@ class _Wire {
 
     if (_changedBeingWatched) {
       other.changed.listen(_changedController.add);
+      _changedCallbacks?.forEach(other._addChangedCallback);
+      _changedCallbacks = null;
       _changedBeingWatched = false;
     }
   }
@@ -397,13 +498,21 @@ class _Wire {
   /// This function is used for propagating glitches through connected signals.
   /// Use this function for custom definitions of [Module] behavior.
   void put(dynamic val, {required String signalName, bool fill = false}) {
-    _assertMutable(signalName: signalName);
+    if (_immutableOwner != null) {
+      _assertMutable(signalName: signalName);
+    }
 
-    var newValue = LogicValue.of(val, fill: fill, width: width);
-
-    if (newValue.width != width) {
-      throw PutException(signalName,
-          'Updated value width mismatch. The width of $val should be $width.');
+    LogicValue newValue;
+    if (val is LogicValue && !fill && val.width == width) {
+      newValue = val;
+    } else {
+      newValue = LogicValue.of(val, fill: fill, width: width);
+      if (newValue.width != width) {
+        throw PutException(
+            signalName,
+            'Updated value width mismatch. '
+            'The width of $val should be $width.');
+      }
     }
 
     if (_isPutting) {
@@ -411,7 +520,9 @@ class _Wire {
       newValue = LogicValue.filled(width, LogicValue.x);
     }
 
-    _updateValue(_applyValueConstraints(newValue), signalName: signalName);
+    _updateValue(
+        _valueConstraints.isEmpty ? newValue : _applyValueConstraints(newValue),
+        signalName: signalName);
   }
 
   /// Distinct value transformations applied in registration order before an
@@ -420,6 +531,9 @@ class _Wire {
 
   /// Applies constraints without writing a value or emitting events.
   LogicValue _applyValueConstraints(LogicValue value) {
+    if (_valueConstraints.isEmpty) {
+      return value;
+    }
     for (final constraint in _valueConstraints) {
       value = constraint(value);
     }
@@ -433,17 +547,17 @@ class _Wire {
 
   /// Updates the value of this signal to [newValue].
   void _updateValue(LogicValue newValue, {required String signalName}) {
-    final prevValue = value;
-
-    _currentValue = newValue;
-
-    // sends out a glitch if the value deposited has changed
-    if (value != prevValue) {
-      _noteValueMayDiffer();
-      _isPutting = true;
-      _glitchController.add(LogicValueChanged(value, prevValue));
-      _isPutting = false;
+    final prevValue = _currentValue;
+    if (identical(newValue, prevValue) || newValue == prevValue) {
+      return;
     }
+
+    // sends out a glitch since the value deposited has changed
+    _currentValue = newValue;
+    _noteValueMayDiffer();
+    _isPutting = true;
+    _glitchController.add(LogicValueChanged(newValue, prevValue));
+    _isPutting = false;
   }
 
   @override

@@ -32,14 +32,14 @@ class _SmallLogicValue extends LogicValue {
   final int _invalid;
 
   int get _mask => _maskOfWidth(width);
-  static final Map<int, int> _masksOfWidth = HashMap();
-  static int _maskOfWidth(int width) {
-    if (!_masksOfWidth.containsKey(width)) {
-      _masksOfWidth[width] =
-          (oneSllBy(width) - 1).toUnsigned(width).toSigned(INT_BITS);
-    }
-    return _masksOfWidth[width]!;
-  }
+
+  /// The mask of each width from 0 to [INT_BITS], indexed by width.
+  static final List<int> _masksOfWidth = List<int>.generate(
+    INT_BITS + 1,
+    (width) => (oneSllBy(width) - 1).toUnsigned(width).toSigned(INT_BITS),
+    growable: false,
+  );
+  static int _maskOfWidth(int width) => _masksOfWidth[width];
 
   /// Constructs a new [_SmallLogicValue], intended to hold values
   /// between 1 and [INT_BITS] bits, inclusive.

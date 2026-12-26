@@ -876,10 +876,7 @@ String _muxSchemaSignature(Logic logic) => logic is LogicStructure
     : '${logic.runtimeType}_W${logic.width}';
 
 LogicValue _mergeUnknownMuxControl(LogicValue d0, LogicValue d1) =>
-    LogicValue.ofIterable([
-      for (var bit = 0; bit < d0.width; bit++)
-        if (d0[bit] == d1[bit]) d0[bit] else LogicValue.x,
-    ]);
+    d0.mergeUnknownSelect(d1);
 
 /// A multiplexer with an output represented by [LogicType].
 ///

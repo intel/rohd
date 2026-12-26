@@ -71,7 +71,9 @@ class BusSubset extends Module with InlineSystemVerilog {
     this.endIndex, {
     super.name = 'bussubset',
   })  : _isNet = bus.isNet,
-        _source = bus {
+        _source = bus,
+        _lowIndex = min(startIndex, endIndex),
+        _highIndexExclusive = max(startIndex, endIndex) + 1 {
     // If a converted index value is still -ve then it's an Index out of bounds
     // on a Logic Bus
     if (startIndex < 0 || endIndex < 0) {
@@ -123,11 +125,12 @@ class BusSubset extends Module with InlineSystemVerilog {
       original = addInput(_originalName, bus, width: bus.width);
       subset = addOutput(_subsetName, width: newWidth);
 
-      subset.setReceiverResolver(_resolveReceiver);
-      subset.setSubsetReceiverResolver(_resolveSubsetReceiver);
-      subset.makeUnassignable(
-        reason: 'A BusSubset view can only receive continuous assignments.',
-      );
+      subset
+        ..setReceiverResolver(_resolveReceiver)
+        ..setSubsetReceiverResolver(_resolveSubsetReceiver)
+        ..makeUnassignable(
+          reason: 'A BusSubset view can only receive continuous assignments.',
+        );
 
       _setup();
     }
@@ -152,22 +155,51 @@ class BusSubset extends Module with InlineSystemVerilog {
   void _setup() {
     _execute(); // for initial values
     original.glitch.listen((args) {
-      _execute();
+      // the subset is up to date unless one of its bits changed
+      final span = _changedSpanOf(args);
+      if (span != null &&
+          span.$1 < _highIndexExclusive &&
+          span.$2 >= _lowIndex) {
+        _execute();
+      }
     });
   }
 
+  /// The most recent change event whose changed bits were computed.
+  ///
+  /// Every subset of a signal receives the same event in turn, so the span is
+  /// computed once per change.
+  static LogicValueChanged? _lastSpanEvent;
+
+  /// The changed bit span of [_lastSpanEvent].
+  static (int, int)? _lastSpan;
+
+  /// The lowest and highest changed bits of [event], or `null` if none.
+  static (int, int)? _changedSpanOf(LogicValueChanged event) {
+    if (!identical(event, _lastSpanEvent)) {
+      _lastSpanEvent = event;
+      _lastSpan = event.newValue.differingBitSpan(event.previousValue);
+    }
+    return _lastSpan;
+  }
+
+  /// The lowest bit of [original] included in [subset].
+  final int _lowIndex;
+
+  /// One past the highest bit of [original] included in [subset].
+  final int _highIndexExclusive;
+
   /// Executes the functional behavior of this gate.
   void _execute() {
-    if (original.width == 1) {
-      subset.put(original.value);
+    final value = original.value;
+    if (startIndex == endIndex) {
+      // a single bit is one of the shared 0, 1, x, or z values
+      subset.put(value.getIndexUnchecked(startIndex));
       return;
     }
 
-    if (endIndex < startIndex) {
-      subset.put(original.value.getRange(endIndex, startIndex + 1).reversed);
-    } else {
-      subset.put(original.value.getRange(startIndex, endIndex + 1));
-    }
+    final range = value.getRangeUnchecked(_lowIndex, _highIndexExclusive);
+    subset.put(endIndex < startIndex ? range.reversed : range);
   }
 
   /// A regular expression that will have matches if an expression is included.
@@ -192,20 +224,35 @@ class BusSubset extends Module with InlineSystemVerilog {
       return a;
     }
 
+    // SystemVerilog cannot select from a part-select, such as a field of an
+    // array element, so select from the signal it was taken from instead.
+    var base = a;
+    var offset = 0;
+    final partSelect = _partSelectRegex.firstMatch(a);
+    if (partSelect != null) {
+      base = partSelect.group(1)!;
+      offset = int.parse(partSelect.group(3)!);
+    }
+
     // SystemVerilog doesn't allow reverse-order select to reverse a bus,
     // so do it manually
     if (startIndex > endIndex) {
       final concatContents = List.generate(
         startIndex - endIndex + 1,
-        (i) => '$a[${endIndex + i}]',
+        (i) => '$base[${offset + endIndex + i}]',
       ).join(',');
       return '{$concatContents}';
     }
 
-    final sliceString =
-        startIndex == endIndex ? '[$startIndex]' : '[$endIndex:$startIndex]';
-    return '$a$sliceString';
+    final low = offset + startIndex;
+    final high = offset + endIndex;
+    final sliceString = low == high ? '[$low]' : '[$high:$low]';
+    return '$base$sliceString';
   }
+
+  /// Matches a name ending in a part-select, capturing the name it selects
+  /// from and the select's upper and lower bounds.
+  static final RegExp _partSelectRegex = RegExp(r'^(.+)\[(\d+):(\d+)\]$');
 }
 
 /// A [Module] that performs concatenation of signals into one bigger [Logic].
@@ -297,19 +344,25 @@ class Concat extends Module with InlineSystemVerilog {
       out = addOutput(_out, width: outputWidth);
 
       _execute(); // for initial values
+      var offset = 0;
       for (final concatInput in _concatInputs) {
+        final inputOffset = offset;
         concatInput.glitch.listen((args) {
-          _execute();
+          // only this input's bits of the output change
+          _value = _value.withSet(inputOffset, args.newValue);
+          out.put(_value);
         });
+        offset += concatInput.width;
       }
     }
 
     out.setReceiverResolver(_resolveReceiver);
     if (!isNet) {
-      out.setSubsetReceiverResolver(_resolveSubsetReceiver);
-      out.makeUnassignable(
-        reason: 'A Concat view can only receive continuous assignments.',
-      );
+      out
+        ..setSubsetReceiverResolver(_resolveSubsetReceiver)
+        ..makeUnassignable(
+          reason: 'A Concat view can only receive continuous assignments.',
+        );
     }
   }
 
@@ -353,12 +406,16 @@ class Concat extends Module with InlineSystemVerilog {
     return true;
   }
 
+  /// The most recent concatenation of the inputs, tracked separately because
+  /// the value of [out] may be constrained by its receiver (e.g. enums).
+  LogicValue _value = LogicValue.empty;
+
   /// Executes the functional behavior of this gate.
   void _execute() {
-    final updatedVal = LogicValue.ofIterable(
+    _value = LogicValue.ofIterable(
       _concatInputs.map((e) => e.value),
     );
-    out.put(updatedVal);
+    out.put(_value);
   }
 
   @override

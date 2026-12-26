@@ -259,8 +259,20 @@ abstract class WaveformWriter {
   String? get inMemoryOutput;
 }
 
+/// A [WaveformWriter] that can declare a signal as another name for one
+/// already declared, so that both share one set of value changes.
+abstract interface class AliasingWaveformWriter implements WaveformWriter {
+  /// Declares [name] as an alias of the signal of [handle] and returns the
+  /// handle to use for it, whose value changes are those of [handle].
+  Object declareAlias(
+    String name,
+    Object handle, {
+    required WaveformSignalDirection direction,
+  });
+}
+
 /// VCD implementation of [WaveformWriter].
-class VcdWaveformWriter implements WaveformWriter {
+class VcdWaveformWriter implements AliasingWaveformWriter {
   /// Creates a VCD writer at [outputPath].
   VcdWaveformWriter(
     this.outputPath, {
@@ -336,6 +348,21 @@ class VcdWaveformWriter implements WaveformWriter {
     _scopeBuffer.write('$padding\$var wire $width $marker $name \$end\n');
     _handleWidths[marker] = width;
     return marker;
+  }
+
+  @override
+  Object declareAlias(
+    String name,
+    Object handle, {
+    required WaveformSignalDirection direction,
+  }) {
+    final width = _handleWidths[handle];
+    if (width == null) {
+      throw StateError('Unknown VCD signal handle: $handle');
+    }
+    final padding = List.filled(_indent, '  ').join();
+    _scopeBuffer.write('$padding\$var wire $width $handle $name \$end\n');
+    return handle;
   }
 
   @override
@@ -422,7 +449,7 @@ class VcdWaveformWriter implements WaveformWriter {
 }
 
 /// FST implementation of [WaveformWriter].
-class FstWaveformWriter implements WaveformWriter {
+class FstWaveformWriter implements AliasingWaveformWriter {
   /// Creates an FST writer at [outputPath].
   FstWaveformWriter(
     String outputPath, {
@@ -475,6 +502,15 @@ class FstWaveformWriter implements WaveformWriter {
       writer.declareSignal(name, width, direction: _fstDirection(direction));
 
   @override
+  Object declareAlias(
+    String name,
+    Object handle, {
+    required WaveformSignalDirection direction,
+  }) =>
+      writer.declareAlias(name, handle as FstSignalHandle,
+          direction: _fstDirection(direction));
+
+  @override
   void finishDeclarations(
     Iterable<WaveformInitialValue> initialValues, {
     required int timestamp,
@@ -525,28 +561,30 @@ class FstWaveformWriter implements WaveformWriter {
 }
 
 class _FstWaveformQueryAdapter implements WaveformQuery {
-  _FstWaveformQueryAdapter(this._query)
-      : signals = List.unmodifiable([
-          for (var index = 0;
-              index < _query.writer.signalInfoList.length;
-              index++)
-            WaveformQuerySignal(
-              index: index,
-              name: _query.writer.signalInfoList[index].name,
-              width: _query.writer.signalInfoList[index].width,
-            ),
-        ]);
+  _FstWaveformQueryAdapter(this._query) : _variables = _query.writer.variables {
+    signals = List.unmodifiable([
+      for (final (index, variable) in _variables.indexed)
+        WaveformQuerySignal(
+          index: index,
+          name: variable.name,
+          width: variable.width,
+        ),
+    ]);
+  }
 
   final FstWaveformQuery _query;
 
+  /// Every declared variable, including aliases, indexed like [signals].
+  final List<({String name, int width, int handleIndex})> _variables;
+
   @override
-  final List<WaveformQuerySignal> signals;
+  late final List<WaveformQuerySignal> signals;
 
   FstSignalHandle _handle(WaveformQuerySignal signal) {
     if (signal.index < 0 || signal.index >= signals.length) {
       throw RangeError.index(signal.index, signals, 'signal');
     }
-    return FstSignalHandle(signal.index + 1);
+    return FstSignalHandle(_variables[signal.index].handleIndex + 1);
   }
 
   @override

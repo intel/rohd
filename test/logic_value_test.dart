@@ -1664,6 +1664,96 @@ void main() {
     });
   });
   group('Utility operations', () {
+    LogicValue randomValue(Random random, int width) => LogicValue.ofString(
+        List.generate(width, (_) => '01xz'[random.nextInt(4)]).join());
+
+    test('withSet matches concatenating the surrounding ranges', () {
+      final random = Random(7);
+      for (final width in [1, 7, 31, 32, 33, 63, 64, 65, 100, 128, 200]) {
+        for (var trial = 0; trial < 40; trial++) {
+          final original = trial % 5 == 0
+              ? LogicValue.filled(width, LogicValue.one)
+              : randomValue(random, width);
+          final updateWidth = random.nextInt(width + 1);
+          final start = random.nextInt(width - updateWidth + 1);
+          final update = trial % 7 == 0
+              ? LogicValue.filled(updateWidth, LogicValue.zero)
+              : randomValue(random, updateWidth);
+          final expected = [
+            original.getRange(start + updateWidth, width),
+            update,
+            original.getRange(0, start),
+          ].concat();
+          expect(original.withSet(start, update), equals(expected),
+              reason: '$original with $update at $start');
+        }
+      }
+    });
+
+    test('differingBitSpan finds the lowest and highest changed bits', () {
+      LogicValue bits(int width, Map<int, String> set) => LogicValue.ofString(
+          List.generate(width, (i) => set[width - 1 - i] ?? '0').join());
+
+      for (final width in [8, 64, 65, 130]) {
+        final zero = LogicValue.filled(width, LogicValue.zero);
+        expect(zero.differingBitSpan(LogicValue.filled(width, LogicValue.zero)),
+            isNull);
+        expect(zero.differingBitSpan(bits(width, {0: '1'})), (0, 0));
+        expect(zero.differingBitSpan(bits(width, {width - 1: '1'})),
+            (width - 1, width - 1));
+        expect(zero.differingBitSpan(bits(width, {3: 'x', 5: 'z'})), (3, 5));
+        expect(bits(width, {2: 'x'}).differingBitSpan(bits(width, {2: 'z'})),
+            (2, 2));
+        expect(
+            LogicValue.filled(width, LogicValue.one).differingBitSpan(
+                bits(width, {for (var i = 1; i < width; i++) i: '1'})),
+            (0, 0));
+      }
+    });
+
+    test('mergeUnknownSelect keeps equal bits and makes others x', () {
+      final random = Random(11);
+      LogicValue randomValue(int width) => LogicValue.ofString(
+          List.generate(width, (_) => '01xz'[random.nextInt(4)]).join());
+      for (final width in [0, 1, 7, 63, 64, 65, 130]) {
+        for (var trial = 0; trial < 50; trial++) {
+          final d0 = randomValue(width);
+          var d1 = trial.isEven ? d0 : randomValue(width);
+          if (trial.isEven && width > 0) {
+            d1 = d1.withSet(random.nextInt(width), randomValue(1));
+          }
+          final expected = LogicValue.ofIterable([
+            for (var bit = 0; bit < width; bit++)
+              if (d0[bit] == d1[bit]) d0[bit] else LogicValue.x,
+          ]);
+          expect(d0.mergeUnknownSelect(d1), expected, reason: '$d0, $d1');
+        }
+      }
+    });
+
+    test('toBinaryString lists every four-state bit', () {
+      final random = Random(9);
+      for (final width in [0, 1, 7, 63, 64, 65, 130]) {
+        final values = [
+          for (final fill in [
+            LogicValue.zero,
+            LogicValue.one,
+            LogicValue.x,
+            LogicValue.z
+          ])
+            LogicValue.filled(width, fill),
+          LogicValue.ofString(List.generate(width, (_) => '1').join()),
+          for (var trial = 0; trial < 50; trial++)
+            LogicValue.ofString(List.generate(
+                    width, (_) => '01xz'[random.nextInt(trial.isEven ? 2 : 4)])
+                .join()),
+        ];
+        for (final value in values) {
+          expect(value.toBinaryString(), value.toString(includeWidth: false),
+              reason: '$value');
+        }
+      }
+    });
     test('log2Ceil preserves width and four-state semantics', () {
       expect(LogicValue.ofInt(0, 8).log2Ceil, LogicValue.ofInt(0, 8));
       expect(LogicValue.ofInt(8, 8).log2Ceil, LogicValue.ofInt(3, 8));

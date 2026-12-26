@@ -317,8 +317,9 @@ class SlicedConcatTop extends Module {
     if (partial) {
       observed.assignSubset(selected.elements, start: 1);
       if (use == ConcatUse.filledDestination) {
-        observed.assignSubset([Const(0)]);
-        observed.assignSubset([Const(1)], start: observed.width - 1);
+        observed
+          ..assignSubset([Const(0)])
+          ..assignSubset([Const(1)], start: observed.width - 1);
       }
     } else {
       observed <= selected;

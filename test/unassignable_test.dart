@@ -20,6 +20,16 @@ void main() {
     }
   });
 
+  test('a connected signal reports its driver when conditionally assigned', () {
+    final driver = Logic(name: 'driver');
+    final receiver = Logic(name: 'receiver')..gets(driver);
+    expect(
+      () => receiver < Logic(),
+      throwsA(isA<UnassignableException>().having((e) => e.toString(),
+          'message', contains("receiver, value: 1'bz is connected to"))),
+    );
+  });
+
   test('Concatd outputs reject width mismatches', () {
     expect(
       () => [Logic(), Logic()].concat() <= Logic(),

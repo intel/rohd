@@ -16,6 +16,7 @@ import 'package:collection/collection.dart';
 import 'package:rohd/rohd.dart';
 import 'package:rohd/src/signals/signals.dart';
 import 'package:rohd/src/synthesizers/systemc/systemc_synthesis_result.dart';
+import 'package:rohd/src/utilities/executable.dart';
 import 'package:rohd/src/utilities/systemc_toolchain.dart';
 import 'package:rohd/src/utilities/uniquifier.dart';
 import 'package:rohd/src/utilities/web.dart';
@@ -454,25 +455,130 @@ abstract class SimCompare {
     return SimCompareReport._(results);
   }
 
-  static bool _executableExists(String executable) {
-    final names = [
-      executable,
-      if (Platform.isWindows)
-        for (final extension
-            in (Platform.environment['PATHEXT'] ?? '.EXE;.BAT;.CMD;.COM')
-                .split(';'))
-          '$executable$extension',
+  static final _icarusEnumSupport = <String, bool>{};
+  static final _validatedIcarusTools = <String>{};
+
+  static bool _supportsIcarusEnums(String executable) =>
+      _icarusEnumSupport.putIfAbsent(executable, () {
+        final directory = Directory.systemTemp.createTempSync('rohd_icarus_');
+        try {
+          final probe = File('${directory.path}/enum_probe.sv')
+            ..writeAsStringSync('''
+module enum_probe(input logic clk, input logic [1:0] bits);
+  typedef enum logic [1:0] { zero = 0, one = 1 } state_t;
+  state_t state;
+  state_t cast_state;
+  assign cast_state = state_t'(bits);
+  always_ff @(posedge clk) state <= bits;
+endmodule
+''');
+          final output = '${directory.path}/probe';
+          final result =
+              Process.runSync(executable, ['-g2012', '-o', output, probe.path]);
+          if (result.exitCode == 0) {
+            return true;
+          }
+          final diagnostics = '${result.stdout}\n${result.stderr}';
+          bool isUnsupportedEnum(String line) =>
+              line.contains(
+                  'sorry: This cast operation is not yet supported') ||
+              line.contains('This assignment requires an explicit cast');
+          final lines = diagnostics.split('\n').map((line) => line.trim());
+          final unexpected = lines.any((line) =>
+              line.isNotEmpty &&
+              !isUnsupportedEnum(line) &&
+              !RegExp(r'^\d+ error\(s\) during elaboration\.$').hasMatch(line));
+          if (!lines.any(isUnsupportedEnum) || unexpected) {
+            throw StateError('Icarus enum capability probe failed:\n'
+                '$diagnostics');
+          }
+          final packedProbe = File('${directory.path}/packed_probe.sv')
+            ..writeAsStringSync('''
+module packed_probe(input logic [1:0] bits);
+  logic [1:0] state;
+  assign state = bits;
+endmodule
+''');
+          final packedResult = Process.runSync(
+              executable, ['-g2012', '-o', output, packedProbe.path]);
+          if (packedResult.exitCode != 0) {
+            throw StateError('Icarus packed capability probe failed:\n'
+                '${packedResult.stdout}\n${packedResult.stderr}');
+          }
+          return false;
+        } finally {
+          directory.deleteSync(recursive: true);
+        }
+      });
+
+  static String? _icarusUnavailable({
+    bool buildOnly = false,
+    bool? skipTool,
+    String iverilogExecutable = 'iverilog',
+    String vvpExecutable = 'vvp',
+  }) {
+    if (kIsWeb) {
+      return 'Icarus checks require the Dart VM.';
+    }
+    if (skipTool ?? Platform.environment['ROHD_SKIP_IVERILOG'] == '1') {
+      return 'Icarus Verilog checks disabled by ROHD_SKIP_IVERILOG=1.';
+    }
+    final missing = [
+      if (!executableExists(iverilogExecutable)) iverilogExecutable,
+      if (!buildOnly && !executableExists(vvpExecutable)) vvpExecutable,
     ];
-    final paths = [
-      '',
-      ...(Platform.environment['PATH'] ?? '')
-          .split(Platform.isWindows ? ';' : ':'),
-    ];
-    return paths.any((path) => names.any((name) =>
-        FileSystemEntity.typeSync(
-            path.isEmpty ? name : '$path${Platform.pathSeparator}$name',
-            followLinks: false) !=
-        FileSystemEntityType.notFound));
+    if (missing.isNotEmpty) {
+      return 'Icarus Verilog tools not found: ${missing.join(', ')}.';
+    }
+    for (final executable in [
+      iverilogExecutable,
+      if (!buildOnly) vvpExecutable,
+    ]) {
+      if (!_validatedIcarusTools.contains(executable)) {
+        final result = Process.runSync(executable, ['-V']);
+        if (result.exitCode != 0) {
+          fail('$executable failed its availability check:\n'
+              '${result.stdout}\n${result.stderr}');
+        }
+        _validatedIcarusTools.add(executable);
+      }
+    }
+    return null;
+  }
+
+  /// Whether Icarus is available without marking the current test skipped.
+  static bool get isIcarusAvailable => _icarusUnavailable() == null;
+
+  /// Whether an Icarus check can run, reporting unavailable optional tools.
+  ///
+  /// [buildOnly] does not require `vvp`. Missing or disabled tools fail when
+  /// [requireTool] is true, or when the environment requires Icarus. Otherwise
+  /// [onSkip] is called and this returns false.
+  static bool canRunIcarus({
+    bool buildOnly = false,
+    bool? requireTool,
+    bool? skipTool,
+    String iverilogExecutable = 'iverilog',
+    String vvpExecutable = 'vvp',
+    void Function(String) onSkip = markOptionalToolTestSkipped,
+  }) {
+    final reason = _icarusUnavailable(
+        buildOnly: buildOnly,
+        skipTool: skipTool,
+        iverilogExecutable: iverilogExecutable,
+        vvpExecutable: vvpExecutable);
+    if (reason == null) {
+      return true;
+    }
+    final required = requireTool ??
+        (!kIsWeb &&
+            (Platform.environment['ROHD_REQUIRE_IVERILOG'] == '1' ||
+                Platform.environment['CI'] == 'true'));
+    if (required) {
+      fail(reason);
+    }
+    onSkip(reason);
+    return false;
   }
 
   /// Checks [vectors] using Verilator, building and running a timed testbench.
@@ -545,7 +651,7 @@ abstract class SimCompare {
           !(Platform.isWindows && error.errorCode == 3)) {
         rethrow;
       }
-      if (_executableExists(verilatorExecutable)) {
+      if (executableExists(verilatorExecutable)) {
         rethrow;
       }
       final message = 'Verilator executable "$verilatorExecutable" not found. '
@@ -742,6 +848,8 @@ abstract class SimCompare {
   ///
   /// A skipped check is reported through [onSkip]. [requireTool], [skipTool],
   /// and the executable paths override the default availability policy.
+  /// Unless [synthesizerConfiguration] is provided, enum support is probed and
+  /// packed SystemVerilog is used when Icarus cannot compile enum operations.
   static void checkIverilogVector(
     Module module,
     List<Vector> vectors, {
@@ -758,8 +866,7 @@ abstract class SimCompare {
     String iverilogExecutable = 'iverilog',
     String vvpExecutable = 'vvp',
     void Function(String) onSkip = markOptionalToolTestSkipped,
-    SystemVerilogSynthesizerConfiguration synthesizerConfiguration =
-        const SystemVerilogSynthesizerConfiguration(),
+    SystemVerilogSynthesizerConfiguration? synthesizerConfiguration,
   }) {
     final result = iverilogVector(module, vectors,
         moduleName: moduleName,
@@ -893,6 +1000,8 @@ abstract class SimCompare {
   /// an installed but incompatible simulator. Icarus is required when
   /// `ROHD_REQUIRE_IVERILOG=1` or `CI=true`, unless [requireTool] overrides
   /// that policy. Required tools cannot be skipped.
+  /// Unless [synthesizerConfiguration] is provided, unsupported Icarus enum
+  /// operations fall back to packed SystemVerilog.
   static bool? iverilogVector(
     Module module,
     List<Vector> vectors, {
@@ -908,31 +1017,20 @@ abstract class SimCompare {
     String iverilogExecutable = 'iverilog',
     String vvpExecutable = 'vvp',
     void Function(String) onSkip = markOptionalToolTestSkipped,
-    SystemVerilogSynthesizerConfiguration synthesizerConfiguration =
-        const SystemVerilogSynthesizerConfiguration(),
+    SystemVerilogSynthesizerConfiguration? synthesizerConfiguration,
   }) {
     if (kIsWeb) {
       // if running in web mode, then we can't run icarus verilog
       return true;
     }
 
-    final required = requireTool ??
-        (Platform.environment['ROHD_REQUIRE_IVERILOG'] == '1' ||
-            Platform.environment['CI'] == 'true');
-    final disabled =
-        skipTool ?? Platform.environment['ROHD_SKIP_IVERILOG'] == '1';
-    final missing = [
-      if (!_executableExists(iverilogExecutable)) iverilogExecutable,
-      if (!buildOnly && !_executableExists(vvpExecutable)) vvpExecutable,
-    ];
-    if (disabled || missing.isNotEmpty) {
-      final reason = disabled
-          ? 'Icarus Verilog checks disabled by ROHD_SKIP_IVERILOG=1.'
-          : 'Icarus Verilog tools not found: ${missing.join(', ')}.';
-      if (required) {
-        fail(reason);
-      }
-      onSkip(reason);
+    if (!canRunIcarus(
+        buildOnly: buildOnly,
+        requireTool: requireTool,
+        skipTool: skipTool,
+        iverilogExecutable: iverilogExecutable,
+        vvpExecutable: vvpExecutable,
+        onSkip: onSkip)) {
       return null;
     }
 
@@ -942,7 +1040,9 @@ abstract class SimCompare {
       :stimulus,
     ) = _vectorTestbenchContents(module, vectors, moduleName: moduleName);
     final generatedVerilog = module.dumpSystemVerilog(
-      configuration: synthesizerConfiguration,
+      configuration: synthesizerConfiguration ??
+          SystemVerilogSynthesizerConfiguration(
+              generateEnums: _supportsIcarusEnums(iverilogExecutable)),
     );
 
     // so that when they run in parallel, they dont step on each other

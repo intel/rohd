@@ -10,6 +10,7 @@
 import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/modules/conditionals/conditional.dart';
 import 'package:rohd/src/modules/conditionals/ssa.dart';
 import 'package:rohd/src/modules/operation_utils.dart';
 
@@ -269,6 +270,20 @@ class Case extends Conditional {
   @protected
   String get caseType => 'case';
 
+  /// A cached reader of [expression] to save on lookups.
+  DriverValueReader? _expressionReader;
+
+  /// Cached readers of the value of each of [items] to save on lookups.
+  List<DriverValueReader>? _itemReaders;
+
+  @override
+  @protected
+  @internal
+  void resetDriverReaders() {
+    _expressionReader = null;
+    _itemReaders = null;
+  }
+
   @override
   @protected
   void execute(Set<Logic>? drivenSignals, [void Function(Logic)? guard]) {
@@ -279,7 +294,11 @@ class Case extends Conditional {
       }
     }
 
-    final expressionValue = driverValue(expression);
+    final expressionReader = _expressionReader ??= driverReader(expression);
+    final itemReaders =
+        _itemReaders ??= [for (final item in items) driverReader(item.value)];
+
+    final expressionValue = expressionReader.value;
     if (!exactMatch && !expressionValue.isValid) {
       // if expression has X or Z, then propagate X's!
       driveX(drivenSignals);
@@ -288,8 +307,9 @@ class Case extends Conditional {
 
     CaseItem? foundMatch;
 
-    for (final item in items) {
-      final itemValue = driverValue(item.value);
+    for (var i = 0; i < items.length; i++) {
+      final item = items[i];
+      final itemValue = itemReaders[i].value;
       if (!exactMatch && !isMatchableItemValue(item, itemValue)) {
         driveX(drivenSignals);
         return;

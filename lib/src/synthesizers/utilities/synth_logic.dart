@@ -1255,7 +1255,10 @@ String _synthRepresentedArrayReference(
   final declarationIndices =
       orderedIndices.take(arrayRank).map((index) => '[$index]').join();
   final arrayElement = _arrayElementAt(array, orderedIndices, arrayRank);
-  if (identical(target, arrayElement) && lowerIndex == null) {
+  // One-bit elements are declared without an element dimension, so a field or
+  // bit of one is the element itself.
+  if ((identical(target, arrayElement) && lowerIndex == null) ||
+      array.elementWidth == 1) {
     return '$arrayName$declarationIndices';
   }
 

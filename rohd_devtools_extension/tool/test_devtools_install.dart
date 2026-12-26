@@ -11,6 +11,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive_io.dart';
 import 'package:devtools_shared/devtools_extensions_io.dart';
 import 'package:path/path.dart' as p;
 
@@ -181,8 +182,27 @@ Future<_ResolvedTarget> _downloadGithubTree(_GithubTreeTarget target) async {
   final archiveUrl = 'https://github.com/${target.owner}/${target.repo}/'
       'archive/refs/heads/${target.branch}.zip';
 
-  await _runChecked('curl', ['-fsSL', archiveUrl, '-o', archivePath]);
-  await _runChecked('unzip', ['-q', archivePath, '-d', tempDir.path]);
+  final client = HttpClient();
+  try {
+    final response = await (await client.getUrl(Uri.parse(archiveUrl))).close();
+    if (response.statusCode != HttpStatus.ok) {
+      throw HttpException('Archive download failed: ${response.statusCode}',
+          uri: Uri.parse(archiveUrl));
+    }
+    await response.pipe(File(archivePath).openWrite());
+    final input = InputFileStream(archivePath);
+    try {
+      await extractArchiveToDisk(
+          ZipDecoder().decodeStream(input), tempDir.path);
+    } finally {
+      await input.close();
+    }
+  } on Object {
+    await tempDir.delete(recursive: true);
+    rethrow;
+  } finally {
+    client.close(force: true);
+  }
 
   final extractedRoot = Directory(
     p.join(tempDir.path, '${target.repo}-${target.branch}'),
@@ -192,16 +212,6 @@ Future<_ResolvedTarget> _downloadGithubTree(_GithubTreeTarget target) async {
       : p.join(extractedRoot.path, target.treePath);
 
   return _ResolvedTarget(Directory(resolvedPath), cleanupDir: tempDir);
-}
-
-Future<void> _runChecked(String executable, List<String> arguments) async {
-  final result = await Process.run(executable, arguments);
-  if (result.exitCode != 0) {
-    _fail(
-      'Failed to run `$executable ${arguments.join(' ')}`\n'
-      '${result.stderr}',
-    );
-  }
 }
 
 final class _GithubTreeTarget {

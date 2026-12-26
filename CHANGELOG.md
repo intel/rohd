@@ -1,3 +1,57 @@
+## Unreleased
+
+### Waveform capture
+
+- Speed up waveform capture by formatting valid signal values without allocating a value per bit.
+- Speed up waveform capture of wide signals, whose binary values are now built from hexadecimal digits instead of a binary `BigInt` conversion, including typed array values, which were formatted bit by bit.
+- Waveform capture declares signals that share one value, such as those joined by connections, once and names the others as aliases, reducing capture time and file size; aliases are found automatically from the built design. Writers opt in by implementing the new `AliasingWaveformWriter` interface.
+- Waveform capture follows the fields of structures and arrays instead of their packed values, which were rebuilt on every field glitch, and is notified of changes without creating `changed` events.
+- Fix DevTools waveform data for submodules that share a name, such as several `sequential` blocks in one module: without a netlist their signals shared IDs, so the debugger showed the changes of several signals merged, or another instance's signal.
+- DevTools waveform data includes the values of signals that are not written to the waveform, such as constants and ports of inline gates, which showed `x` or stale values, or none for FST captures.
+
+### VCD output
+
+- VCD output omits redundant leading zeros of multi-bit values.
+- Signals that share one value are declared with the same VCD identifier, so their changes are written once.
+- Accept Windows-style line endings when parsing VCD files and avoid open waveform files in registry tests.
+
+### FST output
+
+- Speed up FST capture by updating block frame snapshots in place and, when `FstWriterConfig.maxChangesPerBlock` is omitted, scaling the block size with the number of signals; set it explicitly to keep a fixed block size.
+- `FstWriter` encodes each value change into its signal's block data as it is emitted instead of buffering, sorting and grouping every change when the block is written. Times passed to `FstWriter.emitValueChange` must no longer decrease, as in other FST writers; an earlier time throws an `ArgumentError`.
+- `FstWriter.declareAlias` declares a signal as an FST alias of one already declared, which waveform capture uses for signals that share one value; waveform queries still list every declared name.
+- DevTools snapshots of an FST-backed capture read every signal's value from the one block containing the requested time, instead of searching the file separately for each signal; a snapshot of a design with tens of thousands of signals takes milliseconds instead of minutes. The new `FstWaveformQuery.valuesAt` returns every signal's value at a time.
+- Add a macOS path to `tool/gh_actions/install_gtkwave.sh` that builds GTKWave's `fst2vcd` converter from pinned sources, and document installing it for FST tests.
+
+### Simulation performance
+
+- Reuse the slice when the same range of a signal is requested again with `slice`, `getRange`, or `[]`, avoiding duplicate `BusSubset` modules and their per-change evaluation; output, inOut, and net slices are not reused, nor is a slice that has become a structure element. A reused slice drives the signals connected to it by value, so a receiver's constraints, such as an enum's, do not affect its other users.
+- Speed up slice simulation: a slice skips evaluation when none of its bits changed, single-bit slices read the bit directly, and range extraction avoids intermediate allocations.
+- Speed up concatenation simulation by updating only the bits of the input that changed, and speed up `LogicValue.withSet` for values that fit in an `int` or `BigInt`.
+- A mux whose select is unknown computes its output on whole words instead of comparing its inputs bit by bit, which was costly in designs where many mux selects are `x`, such as those driven by uninitialized state.
+- `If`, `Case` and conditional assignments resolve the input port of each driver, and any value their `Sequential` sampled before the clock edge, once instead of looking both up in maps on every evaluation.
+- `Combinational` detects a write after read by stamping each signal it reads with the current execution, instead of subscribing to and cancelling a glitch listener for every read signal on every execution.
+- Reduce the cost of each signal update: a `put` of a `LogicValue` of the right width is used as is, checks that rarely apply are skipped, values of the same representation are compared directly, and one-bit filled values are not reallocated.
+- At the end of each tick, the simulator compares only signals that changed during the tick to emit `changed` events, instead of every signal with a `changed` listener, which made waveform capture of large designs slow. Events keep the order in which signals were first listened to.
+- A signal with a `changed` listener, such as a pending `nextPosedge`, is kept alive until the listener is cancelled or `Simulator.reset`, so the listener still fires when nothing else references the signal; previously garbage collection could drop it and hang the awaiting code.
+
+### Construction and build performance
+
+- Connecting signals no longer formats both signals, including their full values, to record why the receiver cannot be assigned; the message is built only if it is reported. Connecting each element of a wide structure or array was quadratic in its width.
+- Speed up signal naming during construction by reusing the patterns that sanitize names and skipping them for names that are already valid identifiers.
+- Avoid copying the driver-to-input map for each `Conditional` that needs its own input port for a shared driver, which made construction quadratic when one signal was assigned to many receivers.
+
+### SystemVerilog output
+
+- Generated SystemVerilog writes a reused slice inline at each use instead of declaring an intermediate signal, and connects array ports of several submodules fed by the same slices directly to the sliced signal.
+- Fix generated SystemVerilog chaining a select onto a part-select, such as `state[1:0][0]` for a bit of a rank-zero array's element, which Icarus and Verilator reject.
+- Fix generated SystemVerilog selecting a field of a one-bit array element, such as an array of single-bit structures, with an extra index that Icarus and Verilator reject.
+
+### Testing and tools
+
+- Add a public `rohd_test.dart` comparison API and select packed SystemVerilog automatically when Icarus lacks enum support.
+- Add cross-platform Dart entry points for root checks and tests, and remove Unix-only tool discovery from waveform tests.
+
 ## 0.7.7
 
 - Generated SystemC computes a one-bit sum modulo two. It added one-bit values as C++ `bool`s, so `1 + 1` produced 1 instead of 0, disagreeing with simulation and SystemVerilog.
