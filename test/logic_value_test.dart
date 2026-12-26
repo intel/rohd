@@ -752,7 +752,6 @@ void main() {
       const upper = INT_BITS - lower;
       const shamt1 = 20;
       const shamt2 = 10;
-      const remainder = INT_BITS - shamt1;
 
       // at boundary
       expect((LogicValue.ofInt(0xffff, INT_BITS) >> 8).toInt(), 0xff);
@@ -762,7 +761,7 @@ void main() {
       expect(LogicValue.ofString('x' * upper + '0' * lower) >> shamt2,
           LogicValue.ofString('x' * (upper + shamt2) + '0' * 4));
       expect(LogicValue.ofString('z' * upper + '0' * lower) >> shamt1,
-          LogicValue.ofString('x' * shamt1 + 'z' * remainder));
+          LogicValue.filled(INT_BITS, LogicValue.z));
 
       // below boundary
       expect((LogicValue.ofInt(0xffff, INT_BITS - 1) >> 8).toInt(), 0xff);
@@ -772,7 +771,7 @@ void main() {
       expect(LogicValue.ofString('x' * upper + '0' * (lower - 1)) >> shamt2,
           LogicValue.ofString('x' * (upper + shamt2) + '0' * 3));
       expect(LogicValue.ofString('z' * upper + '0' * (lower - 1)) >> shamt1,
-          LogicValue.ofString('x' * shamt1 + 'z' * (remainder - 1)));
+          LogicValue.filled(INT_BITS - 1, LogicValue.z));
     });
 
     test('big shift right logical', () {
@@ -807,7 +806,7 @@ void main() {
       expect(LogicValue.ofString('x' * 51 + '0' * 14) >> 10,
           LogicValue.ofString('x' * 61 + '0' * 4));
       expect(LogicValue.ofString('z' * 51 + '0' * 14) >> 20,
-          LogicValue.ofString('x' * 20 + 'z' * 45));
+          LogicValue.filled(65, LogicValue.z));
     });
 
     test('filled shift right logical', () {
@@ -857,7 +856,7 @@ void main() {
       expect(
           LogicValue.ofString('x' * 80) >> 100, LogicValue.ofString('x' * 80));
       expect(
-          LogicValue.ofString('z' * 80) >> 100, LogicValue.ofString('x' * 80));
+          LogicValue.ofString('z' * 80) >> 100, LogicValue.ofString('z' * 80));
     });
 
     test('huge left', () {
@@ -952,11 +951,11 @@ void main() {
         expect(LogicValue.filled(10, LogicValue.x) >> 3,
             LogicValue.filled(10, LogicValue.x));
         expect(LogicValue.filled(10, LogicValue.z) >> 3,
-            LogicValue.ofString('xxxzzzzzzz'));
+            LogicValue.filled(10, LogicValue.z));
         expect(LogicValue.filled(10, LogicValue.x) >> (BigInt.one << 80),
             LogicValue.filled(10, LogicValue.x));
         expect(LogicValue.filled(10, LogicValue.z) >> (BigInt.one << 80),
-            LogicValue.filled(10, LogicValue.x));
+            LogicValue.filled(10, LogicValue.z));
       });
     });
 
