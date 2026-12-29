@@ -654,9 +654,9 @@ class SystemCFfiCosim {
         final bigVal =
             val.isValid ? val.toBigInt().toUnsigned(width) : BigInt.zero;
         var hex = bigVal.toRadixString(16);
-        if (hex.length.isOdd) {
-          hex = '0$hex';
-        }
+        // A leading 0 digit keeps SystemC from reading a hex string whose
+        // first digit has its top bit set as negative, sign-extending it.
+        hex = '0$hex';
         // Write hex into pre-allocated buffer (no malloc/free per step)
         final fullHex = '0x$hex';
         final bytes = utf8.encode(fullHex);

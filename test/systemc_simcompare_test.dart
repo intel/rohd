@@ -19,6 +19,39 @@ import 'package:test/test.dart';
 
 import 'systemc_test_utils.dart';
 
+/// XORs a 65-bit constant of 64 ones, whose hex starts with `f`.
+class _HighDigitConstant extends Module {
+  _HighDigitConstant(Logic a) : super(name: 'high_digit_constant') {
+    a = addInput('a', a);
+    final mixed =
+        Const(LogicValue.ofBigInt((BigInt.one << 64) - BigInt.one, 65)) ^
+            a.zeroExtend(65);
+    addOutput('top') <= mixed[64];
+    addOutput('below') <= mixed[63];
+  }
+}
+
+class _Joined extends Module {
+  _Joined(Logic a, Logic b) : super(name: 'joined') {
+    a = addInput('a', a, width: a.width);
+    b = addInput('b', b, width: b.width);
+    addOutput('joined', width: a.width + b.width) <= [b, a].rconcat();
+  }
+}
+
+/// Selects a bit of a one-bit flag and of a 3-bit word, by an index that can
+/// exceed both.
+class _DynamicSelects extends Module {
+  _DynamicSelects(Logic flag, Logic word, Logic index)
+      : super(name: 'dynamic_selects') {
+    flag = addInput('flag', flag);
+    word = addInput('word', word, width: word.width);
+    index = addInput('index', index, width: index.width);
+    addOutput('fromFlag') <= flag[index];
+    addOutput('fromWord') <= word[index];
+  }
+}
+
 class _ChoiceLeaf extends Module {
   Logic get result => output('result');
 
@@ -273,6 +306,47 @@ void main() {
       SimCompare.checkSystemCVector(mod, [
         Vector({'select': 1}, {'q': WideConditionalConstantModule.constant}),
         Vector({'select': 0}, {'q': BigInt.zero}),
+      ]);
+    });
+
+    test('wide constant with a high leading digit is not sign-extended',
+        () async {
+      final mod = _HighDigitConstant(Logic());
+      await mod.build();
+      SimCompare.checkSystemCVector(mod, [
+        Vector({'a': 0}, {'top': 0, 'below': 1}),
+        Vector({'a': 1}, {'top': 0, 'below': 1}),
+      ]);
+    });
+
+    test('64-bit expectations with bit 31 set are not sign-extended', () async {
+      final mod = _Joined(Logic(width: 32), Logic(width: 32));
+      await mod.build();
+      final all = (BigInt.one << 32) - BigInt.one;
+      SimCompare.checkSystemCVector(mod, [
+        Vector({'a': all, 'b': 0}, {'joined': all << 32}),
+        Vector({'a': 0, 'b': all}, {'joined': all}),
+      ]);
+    });
+
+    test('dynamic bit selects of a bool and out of range read false', () async {
+      final mod = _DynamicSelects(Logic(), Logic(width: 3), Logic(width: 2));
+      await mod.build();
+      SimCompare.checkSystemCVector(mod, [
+        for (final (flag, word, index) in [
+          (1, 7, 0),
+          (1, 7, 1),
+          (0, 5, 2),
+          (1, 5, 3),
+        ])
+          Vector({
+            'flag': flag,
+            'word': word,
+            'index': index
+          }, {
+            'fromFlag': index == 0 ? flag : 0,
+            'fromWord': index < 3 ? (word >> index) & 1 : 0,
+          }),
       ]);
     });
 

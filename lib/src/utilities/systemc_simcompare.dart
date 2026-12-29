@@ -609,9 +609,9 @@ int sc_main(int argc, char* argv[]) {
           if (w >= 64) {
             final lv = LogicValue.of(value, width: w);
             var hex = lv.toBigInt().toUnsigned(w).toRadixString(16);
-            if (hex.length.isOdd) {
-              hex = '0$hex';
-            }
+            // A leading 0 digit keeps SystemC from reading a hex string whose
+            // first digit has its top bit set as negative, sign-extending it.
+            hex = '0$hex';
             lastValues[name] = '0x$hex';
           } else {
             lastValues[name] = '${_systemcIntValue(value, w)}';
@@ -798,9 +798,9 @@ int sc_main(int argc, char* argv[]) {
   static String _systemcHexValue(dynamic value, int width) {
     final lv = LogicValue.of(value, width: width);
     var hex = lv.toBigInt().toUnsigned(width).toRadixString(16);
-    if (hex.length.isOdd) {
-      hex = '0$hex';
-    }
+    // A leading 0 digit keeps SystemC from reading a hex string whose
+    // first digit has its top bit set as negative, sign-extending it.
+    hex = '0$hex';
     return '0x$hex';
   }
 

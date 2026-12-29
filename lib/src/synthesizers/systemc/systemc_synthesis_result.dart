@@ -527,9 +527,10 @@ class SystemCSynthesisResult extends SynthesisResult {
       }
       final bigVal = val.toBigInt();
       if (width > 64) {
-        // Use hex string constructor for sc_biguint
+        // A hex string whose first digit has its top bit set would be read
+        // as negative and sign-extended; a leading 0 digit keeps it unsigned.
         final hex = bigVal.toUnsigned(width).toRadixString(16);
-        return '${systemCType(width)}("0x$hex")';
+        return '${systemCType(width)}("0x0$hex")';
       }
       // For uint64 values above INT64_MAX, add ULL suffix
       if (bigVal > (BigInt.one << 63) - BigInt.one) {
@@ -893,7 +894,19 @@ class SystemCSynthesisResult extends SynthesisResult {
     // ── Dynamic bit index ──
     if (m is IndexGate) {
       final vals = inputs.values.toList();
-      return 'static_cast<bool>(${vals[0]}[${vals[1]}])';
+      final module = m as Module;
+      final width = module.inputs.values.first.width;
+      final indexWidth = module.inputs.values.elementAt(1).width;
+      // A bool has no bits to select, and SystemC rejects a bit select out
+      // of range; both read as false, as in two-state RTL.
+      if (width == 1) {
+        return '(${vals[1]} == 0 && static_cast<bool>(${vals[0]}))';
+      }
+      final select = 'static_cast<bool>(${vals[0]}[${vals[1]}])';
+      if ((BigInt.one << indexWidth) <= BigInt.from(width)) {
+        return select;
+      }
+      return '(${vals[1]} < $width ? $select : false)';
     }
 
     // ── Mux (ternary) ──
