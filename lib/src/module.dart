@@ -379,6 +379,10 @@ abstract class Module {
 
     _hasBuilt = true;
 
+    if (parent == null) {
+      Combinational.deferWithin(this);
+    }
+
     ModuleServices.instance.rootModule = this;
   }
 
