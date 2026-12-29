@@ -16,6 +16,7 @@ import 'package:rohd/src/modules/conditionals/conditional_group.dart'
     show StructureConditionalGroup;
 import 'package:rohd/src/utilities/index_utilities.dart';
 import 'package:rohd/src/utilities/sanitizer.dart';
+import 'package:rohd/src/utilities/settle_queue.dart';
 import 'package:rohd/src/utilities/synchronous_propagator.dart';
 
 export 'logic_value_changed.dart';

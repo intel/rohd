@@ -17,6 +17,7 @@ import 'dart:collection';
 import 'package:logging/logging.dart';
 
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/utilities/settle_queue.dart';
 
 /// An enum for the various phases of the [Simulator].
 enum SimulatorPhase {
@@ -407,16 +408,37 @@ abstract class Simulator {
   static Future<void> _clkStable() async {
     _phase = SimulatorPhase.clkStable;
 
-    // useful for flop clk input stability
-    _clkStableController.add(null);
+    // Hold while the sequential blocks update, so that logic downstream of
+    // several of them evaluates once.
+    SettleQueue.hold();
+    var held = true;
 
-    // Let listeners scheduled through `clkStable.first` run before draining.
-    // Actions enqueued while draining are also part of this phase.
-    await Future<void>.microtask(() {
-      while (_clkStableActions.isNotEmpty) {
-        _clkStableActions.removeFirst()();
+    try {
+      // useful for flop clk input stability
+      _clkStableController.add(null);
+
+      // Let listeners scheduled through `clkStable.first` run before draining.
+      // Actions enqueued while draining are also part of this phase.
+      await Future<void>.microtask(() {
+        while (true) {
+          // settle first, since it may enqueue actions from derived clocks
+          held = false;
+          SettleQueue.release();
+
+          if (_clkStableActions.isEmpty) {
+            break;
+          }
+
+          SettleQueue.hold();
+          held = true;
+          _clkStableActions.removeFirst()();
+        }
+      });
+    } finally {
+      if (held) {
+        SettleQueue.abandon();
       }
-    });
+    }
   }
 
   /// Executes all the injected actions.

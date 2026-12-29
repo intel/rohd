@@ -555,9 +555,16 @@ class _Wire {
     // sends out a glitch since the value deposited has changed
     _currentValue = newValue;
     _noteValueMayDiffer();
-    _isPutting = true;
-    _glitchController.add(LogicValueChanged(newValue, prevValue));
-    _isPutting = false;
+    SettleQueue.hold();
+    var completed = false;
+    try {
+      _isPutting = true;
+      _glitchController.add(LogicValueChanged(newValue, prevValue));
+      _isPutting = false;
+      completed = true;
+    } finally {
+      completed ? SettleQueue.release() : SettleQueue.abandon();
+    }
   }
 
   @override
