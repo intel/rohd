@@ -346,12 +346,9 @@ class _FilledLogicValue extends LogicValue {
   }
 
   @override
-  LogicValue _shiftArithmeticRight(int shamt) => _value != _LogicValueEnum.z
-      ? this
-      : [
-          _FilledLogicValue(_LogicValueEnum.x, shamt),
-          _getRange(shamt, width),
-        ].concat();
+  LogicValue _shiftArithmeticRight(int shamt) =>
+      // every bit is the same, so shifting in the sign bit changes nothing
+      this;
 
   @override
   BigInt get _bigIntInvalid =>
