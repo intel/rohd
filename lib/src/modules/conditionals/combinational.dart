@@ -11,6 +11,7 @@ import 'dart:collection';
 
 import 'package:meta/meta.dart';
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/collections/epoch_set.dart';
 import 'package:rohd/src/collections/traverseable_collection.dart';
 import 'package:rohd/src/modules/conditionals/always.dart';
 import 'package:rohd/src/modules/conditionals/ssa.dart';
@@ -198,7 +199,7 @@ class Combinational extends Always {
   /// Keeps track of already-driven logics during [_execute].
   ///
   /// Must be cleared at the end of each [_execute].
-  final Set<Logic> _drivenLogics = HashSet<Logic>();
+  final Set<Logic> _drivenLogics = EpochSet<Logic>();
 
   /// Counts executions, so that a signal [_guard]ed in the current one can be
   /// told apart from one guarded in an earlier one.
