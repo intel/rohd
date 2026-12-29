@@ -107,20 +107,124 @@ class _SequentialTriggerRaceTracker {
   /// Whether a post-tick has been registered already for this timestep.
   bool _registeredPostTick = false;
 
+  /// The trackers to clear once the current tick completes.
+  static final _afterTick = _RaceTrackersAfterTick();
+
   /// Registers a post-tick event to clear the flags.
   void _registerPostTick() {
     if (!_registeredPostTick) {
-      unawaited(Simulator.postTick.first.then((value) {
-        _registeredPostTick = false;
-        _triggerOccurred = false;
-        _nonTriggerOccurred = false;
-        _preNonTriggerClearAction?.call();
-        _nonTriggeredInputs.clear();
-        _preNonTriggerClearAction = null;
-      }));
-
       _registeredPostTick = true;
+      _afterTick.add(this);
     }
+  }
+
+  /// Forgets what has occurred, ready for the next timestep.
+  void _clear() {
+    _registeredPostTick = false;
+    _triggerOccurred = false;
+    _nonTriggerOccurred = false;
+    _preNonTriggerClearAction?.call();
+    _nonTriggeredInputs.clear();
+    _preNonTriggerClearAction = null;
+  }
+}
+
+/// Handles items together the next time an event of the [Simulator] occurs.
+///
+/// One listener is shared by every item added before the event, rather than
+/// each item listening for the event itself.
+abstract class _NextEvent<T> {
+  /// The stream of the event, which changes when the [Simulator] is reset.
+  Stream<void> get _event;
+
+  /// Called with each item, in the order added, when the event occurs.
+  void _handle(T item);
+
+  /// Called with each item if the [Simulator] is reset before the event occurs.
+  void _abandon(T item) {}
+
+  /// The items added since the last event, if any.
+  List<T>? _waiting;
+
+  /// Has [item] handled the next time the event occurs.
+  void add(T item) {
+    var waiting = _waiting;
+    if (waiting == null) {
+      final items = waiting = _waiting = [];
+
+      unawaited(_event.first.then<void>((_) {
+        _waiting = null;
+
+        var next = 0;
+        void handleRemaining() {
+          while (next < items.length) {
+            try {
+              _handle(items[next++]);
+            } on Exception catch (exception, stackTrace) {
+              Simulator.throwException(exception, stackTrace);
+            }
+          }
+        }
+
+        // a failure in one item must not keep the others from being handled
+        try {
+          handleRemaining();
+        } finally {
+          handleRemaining();
+        }
+      }, onError: (Object error, StackTrace stackTrace) {
+        _waiting = null;
+        if (error is StateError) {
+          // Reset closes the stream before `first` receives an event.
+          items.forEach(_abandon);
+          return;
+        }
+        Error.throwWithStackTrace(error, stackTrace);
+      }));
+    }
+
+    waiting.add(item);
+  }
+}
+
+/// Clears each tracker once the current tick completes.
+class _RaceTrackersAfterTick extends _NextEvent<_SequentialTriggerRaceTracker> {
+  @override
+  Stream<void> get _event => Simulator.postTick;
+
+  @override
+  void _handle(_SequentialTriggerRaceTracker item) => item._clear();
+}
+
+/// Executes each block once the clocks are stable in the current tick.
+class _ExecutionsWhenClocksStable extends _NextEvent<Sequential> {
+  @override
+  Stream<void> get _event => Simulator.clkStable;
+
+  @override
+  void _handle(Sequential item) {
+    try {
+      item._execute();
+    } finally {
+      item._pendingExecute = false;
+    }
+  }
+
+  @override
+  void _abandon(Sequential item) => item._pendingExecute = false;
+}
+
+/// Samples the inputs of each block which changed while the clocks were
+/// stable, once the current tick completes.
+class _StableInputsAfterTick extends _NextEvent<Sequential> {
+  @override
+  Stream<void> get _event => Simulator.postTick;
+
+  @override
+  void _handle(Sequential item) {
+    item
+      .._updatePendingStableInputs()
+      .._pendingPostUpdate = false;
   }
 }
 
@@ -385,17 +489,9 @@ class Sequential extends Always {
           // driving it, so hold onto it for later
           _driverInputsPendingPostUpdate.add(driverInput);
           if (!_pendingPostUpdate) {
-            unawaited(Simulator.postTick.first.then((value) {
-              // once the tick has completed,
-              // we can update the override maps
-              _updatePendingStableInputs();
-              _pendingPostUpdate = false;
-            }).catchError(test: (error) => error is Exception,
-                (Object err, StackTrace stackTrace) {
-              Simulator.throwException(err as Exception, stackTrace);
-            }));
+            _pendingPostUpdate = true;
+            _stableInputsAfterTick.add(this);
           }
-          _pendingPostUpdate = true;
         }
       });
     }
@@ -426,23 +522,19 @@ class Sequential extends Always {
             });
           }
         } else if (!_pendingExecute) {
-          unawaited(Simulator.clkStable.first.then<void>((value) {
-            // once the clocks are stable, execute the contents of the seq
-            _execute();
-            _pendingExecute = false;
-          }, onError: (Object err, StackTrace stackTrace) {
-            if (err is StateError) {
-              // Reset closes the stream before `first` receives an event.
-              _pendingExecute = false;
-              return;
-            }
-            Error.throwWithStackTrace(err, stackTrace);
-          }).onError<Exception>(Simulator.throwException));
           _pendingExecute = true;
+          _executeWhenClocksStable.add(this);
         }
       });
     }
   }
+
+  /// The blocks to execute once the clocks are stable in the current tick.
+  static final _executeWhenClocksStable = _ExecutionsWhenClocksStable();
+
+  /// The blocks whose inputs changed while the clocks were stable, to sample
+  /// once the current tick completes.
+  static final _stableInputsAfterTick = _StableInputsAfterTick();
 
   /// Samples inputs updated by a producer during the current clock-stable
   /// phase before this block runs from that producer's derived clock edge.
@@ -460,8 +552,15 @@ class Sequential extends Always {
   }
 
   void _execute() {
-    final anyTriggered = _triggers.any((t) => t.isTriggered);
-    final anyTriggerInvalid = _triggers.any((t) => !t.isValid);
+    var anyTriggered = false;
+    var anyTriggerInvalid = false;
+    for (final trigger in _triggers) {
+      if (!trigger.isValid) {
+        anyTriggerInvalid = true;
+      } else if (trigger.isTriggered) {
+        anyTriggered = true;
+      }
+    }
 
     if (anyTriggerInvalid) {
       _driveX();
