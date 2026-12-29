@@ -74,7 +74,7 @@ invalid, <a href="../../rohd/LogicValue/neq.html">neq</a> will return <code>x</c
     
 <section class="summary source-code" id="source">
   <h2><span>Implementation</span></h2>
-  <pre class="language-dart"><code class="language-dart">LogicValue neq(dynamic other) =&gt; _doCompare(other, (a, b) =&gt; a != b);</code></pre>
+  <pre class="language-dart"><code class="language-dart">LogicValue neq(dynamic other) =&gt; _doEquality(other, equal: false);</code></pre>
 </section>
 
 

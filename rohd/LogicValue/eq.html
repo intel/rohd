@@ -74,7 +74,7 @@ than exact equality.  For example, if one of the two values is invalid,
     
 <section class="summary source-code" id="source">
   <h2><span>Implementation</span></h2>
-  <pre class="language-dart"><code class="language-dart">LogicValue eq(dynamic other) =&gt; _doCompare(other, (a, b) =&gt; a == b);</code></pre>
+  <pre class="language-dart"><code class="language-dart">LogicValue eq(dynamic other) =&gt; _doEquality(other, equal: true);</code></pre>
 </section>
 
 
