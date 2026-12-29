@@ -74,6 +74,10 @@ class TraverseableCollection<T> with IterableMixin<T> {
 
   /// Removes all elements from the collection.
   void clear() {
+    if (_list.isEmpty) {
+      return;
+    }
+
     _set.clear();
     _list.clear();
   }
