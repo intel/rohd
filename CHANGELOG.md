@@ -25,6 +25,9 @@
 
 ### Simulation performance
 
+- After build, eligible `Combinational` blocks wait until changes have propagated before executing, combining input changes into fewer evaluations and potentially exposing fewer intermediate glitches. Blocks in detected combinational loops still execute immediately; an oscillating loop not visible at build can throw `CombinationalLoopException`.
+- Share simulator-event listeners among pending `Sequential` blocks instead of creating a separate future for each block.
+- Reduce signal-update overhead by storing listeners compactly and avoiding event allocation when there are no listeners. A listener cancelling itself no longer prevents later listeners from receiving the same event.
 - Reuse the slice when the same range of a signal is requested again with `slice`, `getRange`, or `[]`, avoiding duplicate `BusSubset` modules and their per-change evaluation; output, inOut, and net slices are not reused, nor is a slice that has become a structure element. A reused slice drives the signals connected to it by value, so a receiver's constraints, such as an enum's, do not affect its other users.
 - Speed up slice simulation: a slice skips evaluation when none of its bits changed, single-bit slices read the bit directly, and range extraction avoids intermediate allocations.
 - Speed up concatenation simulation by updating only the bits of the input that changed, and speed up `LogicValue.withSet` for values that fit in an `int` or `BigInt`.
