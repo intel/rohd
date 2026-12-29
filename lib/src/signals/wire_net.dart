@@ -154,7 +154,7 @@ class _WireNetBlasted extends _Wire implements _WireNet {
     // need to set up glitch listener for whole wire together
     for (var i = 0; i < width; i++) {
       _wires[i].glitch.listen((wireValueChange) {
-        _glitchController.add(LogicValueChanged(
+        glitch.emit(LogicValueChanged(
             value, value.withSet(i, wireValueChange.previousValue)));
       });
     }

@@ -15,24 +15,203 @@ import 'package:rohd/src/collections/epoch_set.dart';
 import 'package:rohd/src/collections/traverseable_collection.dart';
 import 'package:rohd/src/modules/conditionals/always.dart';
 import 'package:rohd/src/modules/conditionals/ssa.dart';
+import 'package:rohd/src/utilities/settle_queue.dart';
+import 'package:rohd/src/utilities/strongly_connected_components.dart';
 
 /// Represents a block of combinational logic.
 ///
 /// This is similar to an `always_comb` block in SystemVerilog.
-class Combinational extends Always {
+class Combinational extends Always implements Deferrable {
   /// Constructs a new [Combinational] which executes [conditionals] in order
   /// procedurally.
   ///
   /// If any "write after read" occurs, then a [WriteAfterReadException] will
   /// be thrown since it could lead to a mismatch between simulation and
   /// synthesis.  See [Combinational.ssa] for more details.
+  ///
+  /// Once the containing [Module] has been built, re-evaluation waits until the
+  /// current change has finished propagating, so that inputs which change
+  /// together are handled by one execution. A block whose signals form a loop
+  /// through another [Combinational] instead executes immediately on every
+  /// change.
   Combinational(super._conditionals, {super.name = 'combinational'}) {
     _execute(); // for initial values
     for (final driver in assignedDriverToInputMap.keys) {
       driver.glitch.listen((args) {
-        _execute();
+        if (_isDeferred) {
+          _scheduleExecution();
+        } else {
+          _execute();
+        }
       });
     }
+  }
+
+  /// Whether executions wait in the [SettleQueue] rather than happening as
+  /// soon as an input changes.
+  ///
+  /// Immediate execution keeps a loop through several blocks on the call
+  /// stack, which is how such a loop is detected.
+  bool _isDeferred = false;
+
+  /// Whether an execution is waiting in the [SettleQueue].
+  bool _isPending = false;
+
+  /// The [SettleQueue.drain] that [_drainExecutions] is counting.
+  int _drainCounted = 0;
+
+  /// How many times this has been scheduled during [_drainCounted].
+  int _drainExecutions = 0;
+
+  /// The most times one block may execute while a single change settles, before
+  /// it is considered to be part of an oscillating loop.
+  static const int _maxExecutionsPerDrain = 10000;
+
+  void _scheduleExecution() {
+    // Changes during execution are caused by this block's own outputs, and
+    // this is imperative style, so don't loop.
+    if (_isPending || _isExecuting) {
+      return;
+    }
+
+    if (_drainCounted != SettleQueue.drain) {
+      _drainCounted = SettleQueue.drain;
+      _drainExecutions = 0;
+    }
+
+    _drainExecutions++;
+    _isPending = true;
+    SettleQueue.schedule(this);
+  }
+
+  @override
+  void evaluateDeferred() {
+    _isPending = false;
+
+    if (_drainExecutions > _maxExecutionsPerDrain) {
+      throw CombinationalLoopException('$this');
+    }
+
+    _execute();
+  }
+
+  @override
+  void cancelDeferred() => _isPending = false;
+
+  /// Defers execution of every [Combinational] within [top] which is not in a
+  /// loop of signals that passes through another one.
+  ///
+  /// A block whose signals only loop through itself is deferred, since it
+  /// ignores changes which it causes while executing.
+  @internal
+  static void deferWithin(Module top) {
+    final blocks = <Combinational>[];
+    final modules = [top];
+    while (modules.isNotEmpty) {
+      final module = modules.removeLast();
+      if (module is Combinational) {
+        blocks.add(module);
+      }
+      modules.addAll(module.subModules);
+    }
+
+    final dependentsWithinBlocks = HashMap<Object, List<Object>>.identity();
+    for (final block in blocks) {
+      for (final conditional in block.conditionals) {
+        block._mapDependents(conditional, dependentsWithinBlocks);
+      }
+    }
+
+    final looped = HashSet<Combinational>.identity();
+    for (final loop in stronglyConnectedComponents<Object>(
+        blocks.expand((block) => block.outputs.values),
+        (node) => dependentsWithinBlocks[node] ?? _dependents(node))) {
+      final blocksInLoop = HashSet<Combinational>.identity();
+      for (final node in loop) {
+        final module = node is Logic ? node.parentModule : node;
+        if (module is Combinational) {
+          blocksInLoop.add(module);
+        }
+      }
+      if (blocksInLoop.length > 1) {
+        looped.addAll(blocksInLoop);
+      }
+    }
+
+    for (final block in blocks) {
+      block._isDeferred = !looped.contains(block);
+    }
+  }
+
+  /// Records in [dependents] what may change as an immediate result of a change
+  /// to each input of this block that [conditional] reads, and to
+  /// [conditional] itself.
+  ///
+  /// An output depends on the drivers assigned to it and on every condition
+  /// which decides whether those assignments happen.
+  void _mapDependents(
+      Conditional conditional, Map<Object, List<Object>> dependents) {
+    final Iterable<Logic> ownDrivers;
+    if (conditional is If) {
+      ownDrivers = conditional.iffs.map((iff) => iff.condition);
+    } else if (conditional is Case) {
+      ownDrivers = [
+        conditional.expression,
+        ...conditional.items.map((item) => item.value),
+      ];
+    } else if (conditional is ConditionalGroup) {
+      ownDrivers = const [];
+    } else {
+      ownDrivers = conditional.drivers;
+    }
+
+    for (final driver in ownDrivers) {
+      for (final input in driverInputs(driver)) {
+        (dependents[input] ??= []).add(conditional);
+      }
+    }
+
+    dependents[conditional] = conditional.conditionals.isEmpty
+        ? [
+            for (final receiver in conditional.receivers)
+              assignedReceiverToOutputMap[receiver]!,
+          ]
+        : conditional.conditionals;
+
+    for (final contained in conditional.conditionals) {
+      _mapDependents(contained, dependents);
+    }
+  }
+
+  /// The signals and modules which may change as an immediate result of a
+  /// change to [node], which is either a [Logic] or a [Module].
+  ///
+  /// The outputs of a module which are not driven by a connection are assumed
+  /// to depend on all of its inputs.
+  static Iterable<Object> _dependents(Object node) {
+    if (node is Module) {
+      return [
+        for (final output in node.outputs.values)
+          if (output is LogicStructure)
+            ...output.leafElements
+                .where((element) => element.srcConnection == null)
+          else if (output.srcConnection == null)
+            output,
+        ...node.inOuts.values,
+      ];
+    }
+
+    final signal = node as Logic;
+    final module = signal.parentModule;
+    return [
+      ...signal.dstConnections,
+      if (signal.isNet) ...signal.srcConnections,
+      // a sequential block only changes its outputs on a clock edge
+      if (module != null &&
+          module is! Sequential &&
+          (signal.isInput || signal.isInOut))
+        module,
+    ];
   }
 
   /// An internal counter to keep track of unique contexts

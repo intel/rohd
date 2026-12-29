@@ -229,6 +229,28 @@ void main() {
     await expectLater(error.future, completion(isA<StateError>()));
   });
 
+  test('failure of one sequential does not stop others on the same edge',
+      () async {
+    final clk = Logic()..put(0);
+    final failing = ExternallyClockedSeq(
+      clk,
+      conditionals: [StateErrorConditional()],
+    );
+    final working = ExternallyClockedSeq(clk);
+    await failing.build();
+    await working.build();
+
+    final error = Completer<Object>();
+    runZonedGuarded(() {
+      clk.put(1);
+      Simulator.registerAction(1, () {});
+      unawaited(Simulator.run());
+    }, (caughtError, _) => error.complete(caughtError));
+
+    await expectLater(error.future, completion(isA<StateError>()));
+    expect(working.output('out').value, LogicValue.one);
+  });
+
   test('simple pipeline', () async {
     final dut = DelaySignal(
       Logic(),

@@ -235,20 +235,10 @@ void main() {
           }),
         ];
 
-        if (useSsa) {
-          await SimCompare.checkFunctionalVector(dut, vectors);
-          SimCompare.checkIverilogVector(dut, vectors);
-        } else {
-          try {
-            await SimCompare.checkFunctionalVector(dut, vectors);
-            fail('Expected a write after read exception!');
-          } on Exception catch (e) {
-            expect(e, isA<WriteAfterReadException>());
-            expect(e.toString(), contains('internalReadEn '));
-            expect(
-                e.toString(), contains('singlereadandwriterf.rf_read.If.Case'));
-          }
-        }
+        // without SSA, one block is executed again after the other changes a
+        // signal that it read, which settles on the same values
+        await SimCompare.checkFunctionalVector(dut, vectors);
+        SimCompare.checkIverilogVector(dut, vectors);
       });
     }
   });
