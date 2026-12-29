@@ -119,6 +119,10 @@ Future&lt;void&gt; build() async {
 
   _hasBuilt = true;
 
+  if (parent == null) {
+    Combinational.deferWithin(this);
+  }
+
   ModuleServices.instance.rootModule = this;
 }</code></pre>
 </section>
