@@ -523,10 +523,7 @@ class SystemCSynthesisResult extends SynthesisResult {
       final bigVal = val.toBigInt();
       if (width > 64) {
         // Use hex string constructor for sc_biguint
-        var hex = bigVal.toUnsigned(width).toRadixString(16);
-        if (hex.length.isOdd) {
-          hex = '0$hex';
-        }
+        final hex = bigVal.toUnsigned(width).toRadixString(16);
         return '${systemCType(width)}("0x$hex")';
       }
       // For uint64 values above INT64_MAX, add ULL suffix
@@ -654,7 +651,40 @@ class SystemCSynthesisResult extends SynthesisResult {
         final expr = _gateExpression(m, inputExprs);
         final dst = _scName(resultSynthLogic.name);
         destinations.add(dst);
+        if (m is Power) {
+          final values = inputExprs.values.toList();
+          final width = m.inputs.values.last.width;
+          final type = systemCType(resultSynthLogic.width);
+          var suffix = 0;
+          var prefix = 'rohd_power_${suffix}_';
+          while (values.any((value) => value.contains(prefix)) ||
+              dst.contains(prefix)) {
+            prefix = 'rohd_power_${++suffix}_';
+          }
+          final base = '${prefix}base';
+          final exponent = '${prefix}exponent';
+          final result = '${prefix}result';
+          final index = '${prefix}index';
+          final bit = width == 1 ? exponent : '$exponent[$index]';
+          bodyLines.addAll([
+            '#ifdef __SC_TOOL__',
+            '    {',
+            '      $type $base = ${values.first};',
+            '      const ${systemCType(width)} $exponent = ${values.last};',
+            '      $type $result = 1;',
+            '      for (int $index = 0; $index < $width; ++$index) {',
+            '        if ($bit) { $result = $result * $base; }',
+            '        if ($index + 1 < $width) { $base = $base * $base; }',
+            '      }',
+            '      $dst = $result;',
+            '    }',
+            '#else',
+          ]);
+        }
         bodyLines.add('    $dst = $expr;');
+        if (m is Power) {
+          bodyLines.add('#endif');
+        }
       } else if (m is Add) {
         // Add has two outputs: sum and carry.
         // Emit inline expressions for each used output.
@@ -674,9 +704,8 @@ class SystemCSynthesisResult extends SynthesisResult {
             final w = m.width;
             final w1 = w + 1;
             final utype = systemCType(w1);
-            final carryExpr = 'static_cast<bool>'
-                '($utype($utype(${vals[0]})'
-                ' + $utype(${vals[1]}))[$w])';
+            final carryExpr = '($utype($utype(${vals[0]})'
+                ' + $utype(${vals[1]})) >> $w) != $utype(0)';
             bodyLines.add('    $dst = $carryExpr;');
           }
         }
@@ -735,8 +764,9 @@ class SystemCSynthesisResult extends SynthesisResult {
       final op = m is Divide ? '/' : '%';
       final outputWidth = (m as Module).outputs.values.first.width;
       final outputType = systemCType(outputWidth);
+      final nonzero = outputWidth == 1 ? vals[1] : '${vals[1]}.or_reduce()';
       // Guard against zero divisor (sc_uint defaults to 0 at time-0)
-      return '(${vals[1]} != 0'
+      return '($nonzero'
           ' ? $outputType(${vals[0]} $op ${vals[1]})'
           ' : $outputType(0))';
     }
@@ -789,20 +819,25 @@ class SystemCSynthesisResult extends SynthesisResult {
           ((BigInt.one << shiftAmtWidth) - BigInt.one) >= BigInt.from(w);
       final shiftExpr =
           shiftAmtWidth == 1 ? '(int)(${vals[1]})' : '(${vals[1]}).to_int()';
+      final overshift = '${vals[1]} >= ${systemCType(shiftAmtWidth)}($w)';
       if (m is ARShift) {
-        final signedType = w <= 64 ? 'sc_int<$w>' : 'sc_bigint<$w>';
-        final shiftOp = '$outType(($signedType(${vals[0]})) >> $shiftExpr)';
+        if (w == 1) {
+          return vals[0];
+        }
+        final value = vals[0];
+        final sign = 'static_cast<bool>($value[${w - 1}])';
+        final shiftOp = '($sign ? $outType(~($outType(~$value) >> $shiftExpr))'
+            ' : $outType($value >> $shiftExpr))';
         if (canOvershift) {
-          // Sign-fill: shift by width-1 to replicate MSB when shift >= width
-          final overflow = '$outType(($signedType(${vals[0]})) >> ${w - 1})';
-          return '(${vals[1]} >= $w) ? $overflow : $shiftOp';
+          final overflow = '($sign ? $outType(~$outType(0)) : $outType(0))';
+          return '($overshift) ? $overflow : $shiftOp';
         }
         return shiftOp;
       }
       final op = m is LShift ? '<<' : '>>';
       final shiftOp = '$outType(${vals[0]} $op $shiftExpr)';
       if (canOvershift) {
-        return '(${vals[1]} >= $w) ? $outType(0) : $shiftOp';
+        return '($overshift) ? $outType(0) : $shiftOp';
       }
       return shiftOp;
     }
@@ -1175,7 +1210,7 @@ class SystemCSynthesisResult extends SynthesisResult {
         if (resetValueEntry != null) {
           resetValExpr = _synthLogicReadExpr(resetValueEntry.value);
         } else if (m.constantResetValue != null) {
-          resetValExpr = m.constantResetValue!.toBigInt().toString();
+          resetValExpr = _typedConstExpr(m.constantResetValue!, qSl.width);
         } else {
           resetValExpr = '0';
         }
@@ -1235,10 +1270,9 @@ class SystemCSynthesisResult extends SynthesisResult {
         final edge = t.isPosedge ? '.pos()' : '.neg()';
         setupBuf.writeln('    SC_CTHREAD($name, $clockRef$edge);');
 
-        bodyBuf.writeln('  void $name() {');
-        group.resetLines.forEach(bodyBuf.writeln);
-        group.whileBodyLines.forEach(bodyBuf.write);
-        bodyBuf.writeln('    while (true) {');
+        bodyBuf
+          ..writeln('  void $name() {')
+          ..writeln('    while (true) {');
         group.whileBodyLines.forEach(bodyBuf.write);
         bodyBuf
           ..writeln('      wait();')
@@ -1246,8 +1280,47 @@ class SystemCSynthesisResult extends SynthesisResult {
           ..writeln('  }')
           ..writeln();
       } else {
+        final synthStaticThread = triggers.length == 1 &&
+            (!group.isAsyncReset || group.resetName != null);
+        if (synthStaticThread) {
+          final trigger = triggers.first;
+          final clock = _scName(trigger.signalName);
+          final edge = trigger.isPosedge ? 'pos' : 'neg';
+          setupBuf.writeln('#ifdef __SC_TOOL__');
+          if (trigger.isPort) {
+            setupBuf.writeln('    SC_CTHREAD($name, $clock.$edge());');
+          } else {
+            setupBuf
+              ..writeln('    SC_THREAD($name);')
+              ..writeln('    sensitive_$edge << $clock;')
+              ..writeln('    dont_initialize();');
+          }
+          if (group.isAsyncReset) {
+            setupBuf.writeln('    async_reset_signal_is('
+                '${_scName(group.resetName!)}, true);');
+          }
+          setupBuf.writeln('#else');
+          bodyBuf
+            ..writeln('#ifdef __SC_TOOL__')
+            ..writeln('  void $name() {');
+          if (group.isAsyncReset) {
+            group.asyncResetLines.forEach(bodyBuf.writeln);
+            group.resetBodyLines.forEach(bodyBuf.write);
+            bodyBuf.writeln('    wait();');
+          }
+          bodyBuf.writeln('    while (true) {');
+          group.whileBodyLines.forEach(bodyBuf.write);
+          bodyBuf
+            ..writeln('      wait();')
+            ..writeln('    }')
+            ..writeln('  }')
+            ..writeln('#else');
+        }
         // SC_THREAD with explicit wait on events
         setupBuf.writeln('    SC_THREAD($name);');
+        if (synthStaticThread) {
+          setupBuf.writeln('#endif');
+        }
 
         // Build wait expression from all trigger events
         String waitExpr;
@@ -1296,6 +1369,9 @@ class SystemCSynthesisResult extends SynthesisResult {
           ..writeln('    }')
           ..writeln('  }')
           ..writeln();
+        if (synthStaticThread) {
+          bodyBuf.writeln('#endif');
+        }
       }
     }
 

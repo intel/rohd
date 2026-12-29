@@ -129,6 +129,40 @@ constant contains X or Z, the entire emitted constant becomes zero. This is a
 limitation of ROHD's emitted two-state representation, not of SystemC
 generally, so logical equivalence is limited to two-state behavior.
 
+ROHD targets Intel Compiler for SystemC synthesis for structural hardware
+built from its supported gates and single-edge clocked logic. The regression
+suite exercises every built-in SystemC gate family, hierarchy, and synchronous
+and asynchronous reset, including a 65-bit reset value. Generated code uses
+`__SC_TOOL__` for static clock sensitivity, asynchronous reset, and statically
+bounded exponentiation where needed, without changing ordinary simulation
+scheduling.
+
+Testbench constructs such as `SimpleClockGenerator` and software memory
+models are simulation-only. A single process that triggers on multiple edges
+or clocks is also simulation-only; separate single-edge processes can use
+different clocks. Modules implemented only in custom SystemVerilog need a
+SystemC implementation to synthesize through this backend. An optional stub
+omits behavior and is not a substitute for that implementation.
+
+Setting `ICSC_HOME` also lets the SystemC comparison tools find the bundled
+simulation runtime.
+
+Run the optional Intel synthesis and RTL simulation regressions with Intel
+Compiler for SystemC, CMake/CTest, and Icarus Verilog (`iverilog` and `vvp`
+on `PATH`):
+
+```sh
+ICSC_HOME="$HOME/sc_tools" LD_LIBRARY_PATH="$HOME/sc_tools/lib:$HOME/sc_tools/lib64" \
+  dart test test/systemc_icsc_test.dart
+```
+
+The regression builds Intel's synthesis target with `-O0` and uses
+`NO_FUNC_THREAD` to emit inline thread logic for Icarus. The vector tests
+simulate Intel's emitted RTL directly, including asynchronous reset between
+edges and release without capture. SystemC FFI
+co-simulation wrappers are also compiled with `-O0` to avoid expensive C++
+optimization of large generated processes.
+
 `SystemCService` also provides per-module output, file writing, diagnostics,
 and configuration for explicitly permitted unsupported-module stubs. For
 lower-level control, use `SynthBuilder` with `SystemCSynthesizer()` directly.

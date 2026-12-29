@@ -354,7 +354,7 @@ class SystemCFfiCosim {
       module.definitionName,
     );
     final uniqueName = SystemCSynthesisResult.systemCIdentifier(
-      '${module.definitionName}_$contentHash',
+      '${module.definitionName}_${contentHash}_O0',
     );
 
     // Rename the top-level SC_MODULE in the generated code to the unique name
@@ -406,7 +406,7 @@ class SystemCFfiCosim {
         '-std=$cxxStd',
         '-shared',
         '-fPIC',
-        '-O2',
+        '-O0',
         '-I$resolvedHome',
         '-L$resolvedLib',
         '-Wl,-rpath,$resolvedLib',
@@ -423,7 +423,7 @@ class SystemCFfiCosim {
             '-std=$cxxStd',
             '-shared',
             '-fPIC',
-            '-O2',
+            '-O0',
             '-I$resolvedHome',
             '-L$resolvedLib',
             '-Wl,-rpath,$resolvedLib',
