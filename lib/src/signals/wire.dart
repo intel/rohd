@@ -301,9 +301,8 @@ class _Wire {
   /// transitions at any time during a [Simulator] tick.
   ///
   /// This event can occur more than once per edge, or even if there is no edge.
-  SynchronousEmitter<LogicValueChanged> get glitch => _glitchController.emitter;
-  final SynchronousPropagator<LogicValueChanged> _glitchController =
-      SynchronousPropagator<LogicValueChanged>();
+  final SynchronousEmitter<LogicValueChanged> glitch =
+      SynchronousEmitter<LogicValueChanged>();
 
   /// Controller for stable events that can be safely consumed at the
   /// end of a [Simulator] tick.
@@ -382,15 +381,13 @@ class _Wire {
 
   /// Rejects constraint adoption that would change this immutable wire's value.
   void _assertCanAdopt(_Wire other, {required String signalName}) {
-    if (_immutableOwner == null || other._valueConstraints.isEmpty) {
+    final otherConstraints = other._valueConstraints;
+    if (_immutableOwner == null || otherConstraints == null) {
       return;
     }
 
     var constrainedValue = value;
-    for (final constraint in {
-      ..._valueConstraints,
-      ...other._valueConstraints
-    }) {
+    for (final constraint in {...?_valueConstraints, ...otherConstraints}) {
       constrainedValue = constraint(constrainedValue);
     }
     if (constrainedValue != value) {
@@ -406,9 +403,12 @@ class _Wire {
       _immutableReason = other._immutableReason;
     }
 
-    _glitchController.emitter.adopt(other._glitchController.emitter);
+    glitch.adopt(other.glitch);
     other._migrateChangedTriggers(this);
-    _valueConstraints.addAll(other._valueConstraints);
+    final otherConstraints = other._valueConstraints;
+    if (otherConstraints != null) {
+      (_valueConstraints ??= {}).addAll(otherConstraints);
+    }
 
     // ignore: avoid_returning_this - this is overriding a function that sometimes returns not this
     return this;
@@ -521,20 +521,23 @@ class _Wire {
     }
 
     _updateValue(
-        _valueConstraints.isEmpty ? newValue : _applyValueConstraints(newValue),
+        _valueConstraints == null ? newValue : _applyValueConstraints(newValue),
         signalName: signalName);
   }
 
   /// Distinct value transformations applied in registration order before an
-  /// update.
-  final Set<_LogicValueConstraint> _valueConstraints = {};
+  /// update, if there are any.
+  ///
+  /// Very few wires have constraints, so no set is kept for those without.
+  Set<_LogicValueConstraint>? _valueConstraints;
 
   /// Applies constraints without writing a value or emitting events.
   LogicValue _applyValueConstraints(LogicValue value) {
-    if (_valueConstraints.isEmpty) {
+    final constraints = _valueConstraints;
+    if (constraints == null) {
       return value;
     }
-    for (final constraint in _valueConstraints) {
+    for (final constraint in constraints) {
       value = constraint(value);
     }
     return value;
@@ -542,7 +545,7 @@ class _Wire {
 
   /// Adds a transformation that constrains every value written to this wire.
   void _constrainValue(_LogicValueConstraint constraint) {
-    _valueConstraints.add(constraint);
+    (_valueConstraints ??= {}).add(constraint);
   }
 
   /// Updates the value of this signal to [newValue].
@@ -555,11 +558,16 @@ class _Wire {
     // sends out a glitch since the value deposited has changed
     _currentValue = newValue;
     _noteValueMayDiffer();
+    if (!glitch.hasListeners) {
+      // nothing can be scheduled by a change that nothing hears
+      return;
+    }
+
     SettleQueue.hold();
     var completed = false;
     try {
       _isPutting = true;
-      _glitchController.add(LogicValueChanged(newValue, prevValue));
+      glitch.emit(LogicValueChanged(newValue, prevValue));
       _isPutting = false;
       completed = true;
     } finally {

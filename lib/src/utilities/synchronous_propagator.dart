@@ -7,7 +7,7 @@
 // 2021 August 3
 // Author: Max Korbel <max.korbel@intel.com>
 
-import 'dart:collection';
+import 'package:meta/meta.dart';
 
 /// A controller for a [SynchronousEmitter] that allows for
 /// adding of events of type [T] to be emitted.
@@ -24,7 +24,7 @@ class SynchronousPropagator<T> {
     if (throwOnReentrance && emitter.isEmitting) {
       throw Exception('Disallowed reentrance occurred.');
     }
-    emitter._propagate(t);
+    emitter.emit(t);
   }
 }
 
@@ -37,37 +37,108 @@ class SynchronousEmitter<T> {
   /// be cancelled.
   SynchronousSubscription<T> listen(void Function(T args) f) {
     final subscription = SynchronousSubscription<T>(f);
-    _subscriptions.add(subscription._entry);
+    _add(subscription);
     return subscription;
   }
 
-  /// A collection of actions to perform for each event.
-  final LinkedList<_SynchronousSubscriptionEntry<T>> _subscriptions =
-      LinkedList<_SynchronousSubscriptionEntry<T>>();
+  /// The functions of [_subscriptions], in the same positions.
+  ///
+  /// These are kept here, in a list with no storage of its own to reach, so
+  /// that emitting follows as few references as possible.
+  // ignore: unsafe_variance - only called with T, private
+  List<void Function(T args)?> _functions = List.filled(0, null);
+
+  /// The listeners, in the order to notify them, in positions below [_length].
+  ///
+  /// A subscription cancelled while emitting leaves `null` here, and in
+  /// [_functions], until emitting completes.
+  List<SynchronousSubscription<T>?> _subscriptions = List.filled(0, null);
+
+  /// The number of positions used in [_subscriptions].
+  int _length = 0;
+
+  /// The number of calls to [emit] which have not yet returned.
+  int _emitting = 0;
+
+  /// Whether a subscription has been cancelled while emitting.
+  bool _hasGaps = false;
+
+  /// Whether anything is listening.
+  bool get hasListeners => _length != 0;
 
   /// Returns `true` iff this is currently emitting.
   ///
   /// Useful for reentrance checking.
-  bool get isEmitting => _isEmitting;
-  bool _isEmitting = false;
+  bool get isEmitting => _emitting != 0;
 
-  /// Sends out [t] to all listeners.
-  void _propagate(T t) {
-    _isEmitting = true;
+  /// Sends out [t] to all listeners, including any added while doing so.
+  @internal
+  void emit(T t) {
+    _emitting++;
 
-    // don't use an iterator/foreach in case we concurrently modify
-    var entry = _subscriptions.firstOrNull;
-    while (entry != null) {
-      final subscription = entry.subscription;
-      assert(subscription.isActive,
-          'Inactive subscriptions should have been removed.');
-
-      subscription._func(t);
-
-      entry = entry.next;
+    // the lists may be replaced or extended by a listener, so do not hold them
+    for (var i = 0; i < _length; i++) {
+      final function = _functions[i];
+      if (function != null) {
+        function(t);
+      }
     }
 
-    _isEmitting = false;
+    if (--_emitting == 0 && _hasGaps) {
+      _closeGaps();
+    }
+  }
+
+  void _add(SynchronousSubscription<T> subscription) {
+    if (_length == _functions.length) {
+      final capacity = _length == 0 ? 1 : 2 * _length;
+      _functions = List.filled(capacity, null)
+        ..setRange(0, _length, _functions);
+      _subscriptions = List.filled(capacity, null)
+        ..setRange(0, _length, _subscriptions);
+    }
+
+    _functions[_length] = subscription._func;
+    _subscriptions[_length] = subscription;
+    _length++;
+    subscription._emitter = this;
+  }
+
+  void _remove(SynchronousSubscription<T> subscription) {
+    final index = _subscriptions.indexOf(subscription);
+    if (index < 0) {
+      return;
+    }
+
+    _functions[index] = null;
+    _subscriptions[index] = null;
+    subscription._emitter = null;
+
+    if (_emitting != 0) {
+      // positions must not move under an emit in progress
+      _hasGaps = true;
+    } else {
+      _closeGaps();
+    }
+  }
+
+  /// Moves the listeners together into the first positions.
+  void _closeGaps() {
+    var kept = 0;
+    for (var i = 0; i < _length; i++) {
+      final subscription = _subscriptions[i];
+      if (subscription != null) {
+        _functions[kept] = _functions[i];
+        _subscriptions[kept] = subscription;
+        kept++;
+      }
+    }
+    for (var i = kept; i < _length; i++) {
+      _functions[i] = null;
+      _subscriptions[i] = null;
+    }
+    _length = kept;
+    _hasGaps = false;
   }
 
   /// Tells this emitter to adopt all behavior of [other].
@@ -76,16 +147,19 @@ class SynchronousEmitter<T> {
   /// time this would propagate.  Also clears all actions from [other]
   /// so that it will not execute anything in the future.
   void adopt(SynchronousEmitter<T> other) {
-    // can't use an iterator/foreach because we are concurrently modifying
-    var otherEntry = other._subscriptions.firstOrNull;
-    while (otherEntry != null) {
-      assert(otherEntry.subscription.isActive,
-          'Inactive subscriptions should have been removed.');
+    for (var i = 0; i < other._length; i++) {
+      final subscription = other._subscriptions[i];
+      if (subscription != null) {
+        other._functions[i] = null;
+        other._subscriptions[i] = null;
+        _add(subscription);
+      }
+    }
 
-      final nextOtherEntry = otherEntry.next;
-      otherEntry.unlink(); // remove from other
-      _subscriptions.add(otherEntry);
-      otherEntry = nextOtherEntry;
+    if (other._emitting != 0) {
+      other._hasGaps = true;
+    } else {
+      other._length = 0;
     }
   }
 }
@@ -103,9 +177,8 @@ class SynchronousSubscription<T> {
   /// Keeps track of whether this subscription has been cancelled.
   bool _cancelled = false;
 
-  /// The entry in the linked list of subscriptions for this subscription.
-  late final _SynchronousSubscriptionEntry<T> _entry =
-      _SynchronousSubscriptionEntry(this);
+  /// What this is listening to, if anything.
+  SynchronousEmitter<T>? _emitter;
 
   /// Constructs a new subscription so that [_func] executes on certain events.
   SynchronousSubscription(this._func);
@@ -116,18 +189,8 @@ class SynchronousSubscription<T> {
   /// Calling this will make [isActive] `false`.
   void cancel() {
     if (!_cancelled) {
-      _entry.unlink();
+      _emitter?._remove(this);
     }
     _cancelled = true;
   }
-}
-
-/// An entry in the linked list of subscriptions for a [SynchronousEmitter].
-final class _SynchronousSubscriptionEntry<T>
-    extends LinkedListEntry<_SynchronousSubscriptionEntry<T>> {
-  /// The subscription that this entry represents.
-  final SynchronousSubscription<T> subscription;
-
-  /// Constructs a new entry for the linked list of subscriptions.
-  _SynchronousSubscriptionEntry(this.subscription);
 }
