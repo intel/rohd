@@ -68,7 +68,10 @@
       
 <section class="summary source-code" id="source">
   <h2><span>Implementation</span></h2>
-  <pre class="language-dart"><code class="language-dart">late final Logic out = _outputSvWidthExpansion != 0
+  <pre class="language-dart"><code class="language-dart">&#47;&#47; Coverage cannot reliably attribute the split ternary after formatting;
+&#47;&#47; tests cover both normal output and the SystemVerilog width-expansion path.
+&#47;&#47; coverage:ignore-start
+late final Logic out = _outputSvWidthExpansion != 0
     &#47;&#47; this is sub-optimal, but it&#39;s tricky to make special SV for it
     ? BusSubset(output(_outName), 0, width - _outputSvWidthExpansion).subset
     : output(_outName);</code></pre>

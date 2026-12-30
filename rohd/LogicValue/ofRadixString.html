@@ -129,9 +129,13 @@ in the remaining width:</p>
         &#39;o&#39; =&gt; 8,
         &#39;d&#39; =&gt; 10,
         &#39;h&#39; =&gt; 16,
+        &#47;&#47; The regexp admits only supported radix tags; this keeps the switch
+        &#47;&#47; defensive if that parser is changed later.
+        &#47;&#47; coverage:ignore-start
         _ =&gt; throw LogicValueConstructionException(
             &#39;Unsupported radix: $radixString&#39;,
           ),
+        &#47;&#47; coverage:ignore-end
       };
       final span = (math.log(radix) &#47; math.log(2)).ceil();
 

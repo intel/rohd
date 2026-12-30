@@ -105,11 +105,15 @@ int compareTo(Object other) {
     if ((a &lt; valueZero &amp;&amp; b &lt; valueZero) ||
         (a &gt;= valueZero &amp;&amp; b &gt;= valueZero)) {
       return a.compareTo(b);
+      &#47;&#47; Big LogicValues are unsigned at construction; mixed signed branches
+      &#47;&#47; are retained for parity with the small-int compare logic.
+      &#47;&#47; coverage:ignore-start
     } else if (a &lt; valueZero &amp;&amp; b &gt;= valueZero) {
       return 1;
     } else {
       return -1;
     }
+    &#47;&#47; coverage:ignore-end
   } else {
     final a = toInt();
     final b = other.toInt();
