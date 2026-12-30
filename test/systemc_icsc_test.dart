@@ -17,6 +17,7 @@ import 'package:rohd/src/utilities/simcompare.dart';
 import 'package:test/test.dart';
 
 import '../example/fir_filter.dart' show FirFilter;
+import 'systemc_test_utils.dart';
 
 class _Gate extends Module {
   _Gate() : super(definitionName: 'IcscGate') {
@@ -159,9 +160,7 @@ class _ArrayHierarchy extends Module {
 }
 
 void main() {
-  final icscHome = Platform.environment['ICSC_HOME'];
-  final skipIntel =
-      icscHome == null ? 'Set ICSC_HOME to enable Intel synthesis' : false;
+  final skipIntel = icscSkip;
 
   Future<void> checkSynthesis(
     Module dut, {
@@ -416,15 +415,11 @@ int sc_main(int argc, char **argv) {
             'copies': 7 * left,
           }),
     ]);
-  },
-      skip:
-          icscHome == null ? 'Set ICSC_HOME to enable Intel synthesis' : false);
+  }, skip: skipIntel);
 
   test('Intel compiler synthesizes a register', () async {
     await checkSynthesis(_Register());
-  },
-      skip:
-          icscHome == null ? 'Set ICSC_HOME to enable Intel synthesis' : false);
+  }, skip: skipIntel);
 
   for (final width in [1, 8, 64, 65]) {
     test('$width-bit adder carry matches in SystemC and Intel RTL', () async {
@@ -464,10 +459,7 @@ int sc_main(int argc, char **argv) {
           Vector({'clk': 1}, {'q': 1}),
         ],
       );
-    },
-        skip: icscHome == null
-            ? 'Set ICSC_HOME to enable Intel synthesis'
-            : false);
+    }, skip: skipIntel);
   }
 
   test('Intel RTL preserves a 65-bit asynchronous flip-flop reset', () async {
@@ -500,9 +492,7 @@ int sc_main(int argc, char **argv) {
         Vector({'clk': 1}, {'q': 0x52}),
       ],
     );
-  },
-      skip:
-          icscHome == null ? 'Set ICSC_HOME to enable Intel synthesis' : false);
+  }, skip: skipIntel);
 
   test('register captures data on the first clock edge', () async {
     final dut = _Register();
@@ -519,9 +509,7 @@ int sc_main(int argc, char **argv) {
       systemcLib: '$icscHome/lib',
       requireTool: true,
     );
-  },
-      skip:
-          icscHome == null ? 'Set ICSC_HOME to enable Intel synthesis' : false);
+  }, skip: skipIntel);
 
   test('asynchronous reset acts between clock edges', () async {
     final dut = _ResetRegister(asyncReset: true);
@@ -540,7 +528,5 @@ int sc_main(int argc, char **argv) {
       systemcLib: '$icscHome/lib',
       requireTool: true,
     );
-  },
-      skip:
-          icscHome == null ? 'Set ICSC_HOME to enable Intel synthesis' : false);
+  }, skip: skipIntel);
 }
