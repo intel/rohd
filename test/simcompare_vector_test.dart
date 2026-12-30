@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 //
 // simcompare_vector_test.dart
-// Tests for SimCompare vector utility behavior that does not require tools.
+// Tests for SimCompare vector utilities and optional Icarus execution.
 //
 // 2026 August 5
 // Author: Desmond Kirkpatrick <desmond.a.kirkpatrick@intel.com>
@@ -41,6 +41,9 @@ void main() {
   });
 
   test('SimCompare can dump and clean temporary waves', () async {
+    if (!SimCompare.canRunIcarus()) {
+      return;
+    }
     final module = _VectorUtilityModule();
     await module.build();
 
@@ -59,6 +62,9 @@ void main() {
   }, testOn: 'vm');
 
   test('SimCompare reports Icarus compile failures as false', () async {
+    if (!SimCompare.canRunIcarus()) {
+      return;
+    }
     final module = _VectorUtilityModule();
     await module.build();
 
@@ -77,6 +83,9 @@ void main() {
   }, testOn: 'vm');
 
   test('SimCompare reports Icarus simulation mismatches as false', () async {
+    if (!SimCompare.canRunIcarus()) {
+      return;
+    }
     final module = _VectorUtilityModule();
     await module.build();
 
