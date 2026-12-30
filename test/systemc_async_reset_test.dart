@@ -46,10 +46,12 @@ void main() {
     try {
       final sc = SystemCService(top, outputDirectory: outDir.path);
       final src = sc.contentsByDefinitionName.values.join('\n');
+      final simulationSrc =
+          src.contains('#ifdef __SC_TOOL__') ? src.split('#else').last : src;
 
       // The async reset arm is the branch guarded by reset.read().
       final resetArm = RegExp(r'if \(reset\.read\(\)\) \{([\s\S]*?)\} else \{')
-          .firstMatch(src)
+          .firstMatch(simulationSrc)
           ?.group(1);
       expect(resetArm, isNotNull, reason: 'no async reset branch:\n$src');
       expect(resetArm, contains('171'),

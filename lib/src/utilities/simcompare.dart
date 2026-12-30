@@ -483,7 +483,13 @@ endmodule
               line.contains(
                   'sorry: This cast operation is not yet supported') ||
               line.contains('This assignment requires an explicit cast');
-          final lines = diagnostics.split('\n').map((line) => line.trim());
+          final enumCastDetail = RegExp(
+              r"^.*: error: Unable to elaborate r-value: \d+enum_type_t\s*'\(bits\)\r?$",
+              multiLine: true);
+          final lines = diagnostics
+              .replaceAll(enumCastDetail, '')
+              .split('\n')
+              .map((line) => line.trim());
           final unexpected = lines.any((line) =>
               line.isNotEmpty &&
               !isUnsupportedEnum(line) &&
@@ -1002,10 +1008,13 @@ endmodule
   /// that policy. Required tools cannot be skipped.
   /// Unless [synthesizerConfiguration] is provided, unsupported Icarus enum
   /// operations fall back to packed SystemVerilog.
+  /// Pass [verilogSource] to test an existing RTL implementation instead of
+  /// generating SystemVerilog from [module]. The module still defines ports.
   static bool? iverilogVector(
     Module module,
     List<Vector> vectors, {
     String? moduleName,
+    String? verilogSource,
     bool dontDeleteTmpFiles = false,
     bool dumpWaves = false,
     List<String> iverilogExtraArgs = const [],
@@ -1039,11 +1048,12 @@ endmodule
       instance: moduleInstance,
       :stimulus,
     ) = _vectorTestbenchContents(module, vectors, moduleName: moduleName);
-    final generatedVerilog = module.dumpSystemVerilog(
-      configuration: synthesizerConfiguration ??
-          SystemVerilogSynthesizerConfiguration(
-              generateEnums: _supportsIcarusEnums(iverilogExecutable)),
-    );
+    final generatedVerilog = verilogSource ??
+        module.dumpSystemVerilog(
+          configuration: synthesizerConfiguration ??
+              SystemVerilogSynthesizerConfiguration(
+                  generateEnums: _supportsIcarusEnums(iverilogExecutable)),
+        );
 
     // so that when they run in parallel, they dont step on each other
     final uniqueId =

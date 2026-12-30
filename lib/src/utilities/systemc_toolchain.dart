@@ -25,7 +25,12 @@ class SystemCToolchain {
 
   /// Finds a complete installation, optionally using explicit directories.
   static SystemCToolchain? find({String? include, String? lib}) {
+    final icscHome = Platform.environment['ICSC_HOME'];
     final candidates = [
+      if (icscHome != null && icscHome.isNotEmpty) ...[
+        ('$icscHome/include', '$icscHome/lib'),
+        ('$icscHome/include', '$icscHome/lib64'),
+      ],
       ('/opt/systemc/include', '/opt/systemc/lib'),
       if (Platform.isMacOS) ...[
         ('/opt/homebrew/opt/systemc/include', '/opt/homebrew/opt/systemc/lib'),

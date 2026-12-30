@@ -12,6 +12,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:rohd/rohd.dart';
 import 'package:rohd/src/utilities/systemc_cosim_ffi.dart';
@@ -158,6 +159,38 @@ void main() {
       await cosim.dispose();
     }
   }, timeout: _ffiTestTimeout);
+
+  test('counter - Intel SystemC FFI cosimulation', () async {
+    final home = Platform.environment['ICSC_HOME']!;
+    final clk = SimpleClockGenerator(10).clk;
+    final reset = Logic(name: 'reset');
+    final en = Logic(name: 'en');
+    final counter = SimpleCounter(clk, reset, en);
+    await counter.build();
+
+    final cosim = await SystemCFfiCosim.create(
+      counter,
+      clk: clk,
+      systemcHome: '$home/include',
+      systemcLib: '$home/lib',
+      requireTool: true,
+    );
+    expect(cosim, isNotNull);
+    try {
+      await counterTest(
+        getVal: () => counter.val,
+        clk: clk,
+        reset: reset,
+        en: en,
+      );
+    } finally {
+      await cosim!.dispose();
+    }
+  },
+      timeout: _ffiTestTimeout,
+      skip: Platform.environment['ICSC_HOME'] == null
+          ? 'Set ICSC_HOME to enable Intel SystemC'
+          : false);
 
   // ─────────────────────────────────────────────────────────────────────
   // Test 3: Negedge checking (inject → await negedge → expect pattern)
