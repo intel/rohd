@@ -560,8 +560,10 @@ class SystemCSynthesisResult extends SynthesisResult {
       if (width > 64) {
         // A hex string whose first digit has its top bit set would be read
         // as negative and sign-extended; a leading 0 digit keeps it unsigned.
+        // Only then is it added: ICSC rejects digits beyond the width.
         final hex = bigVal.toUnsigned(width).toRadixString(16);
-        return '${systemCType(width)}("0x0$hex")';
+        final pad = int.parse(hex[0], radix: 16) >= 8 ? '0' : '';
+        return '${systemCType(width)}("0x$pad$hex")';
       }
       // For uint64 values above INT64_MAX, add ULL suffix
       if (bigVal > (BigInt.one << 63) - BigInt.one) {
