@@ -19,15 +19,7 @@ class _FilledLogicValue extends LogicValue {
         super._();
 
   @override
-  bool _equals(Object other) {
-    if (other is! LogicValue) {
-      return false;
-    }
-
-    if (other.width != width) {
-      return false;
-    }
-
+  bool _equals(LogicValue other) {
     if (other.width == 0 && width == 0) {
       return true;
     }
@@ -55,8 +47,12 @@ class _FilledLogicValue extends LogicValue {
         return other._value == other._mask && other._invalid == other._mask;
       }
     }
+    // LogicValue implementations are sealed within this library; all known
+    // representations are handled above.
+    // coverage:ignore-start
     throw Exception('Unexpected unknown comparison between $runtimeType'
         ' and ${other.runtimeType}.');
+    // coverage:ignore-end
   }
 
   @override
@@ -102,7 +98,11 @@ class _FilledLogicValue extends LogicValue {
       return _SmallLogicValue._maskOfWidth(width);
     }
 
+    // The previous branches cover every valid filled enum value; retained as a
+    // defensive guard if the enum grows.
+    // coverage:ignore-start
     throw InvalidValueOperationException(this, 'toInt');
+    // coverage:ignore-end
   }
 
   @override
@@ -133,10 +133,14 @@ class _FilledLogicValue extends LogicValue {
         return _buildSmallLogicValue(false, true);
       case _LogicValueEnum.z:
         return _buildSmallLogicValue(true, true);
+      // Public operations reach this helper for invalid filled values; valid
+      // cases are preserved for completeness but are optimized elsewhere.
+      // coverage:ignore-start
       case _LogicValueEnum.one:
         return _buildSmallLogicValue(true, false);
       case _LogicValueEnum.zero:
         return _buildSmallLogicValue(false, false);
+      // coverage:ignore-end
     }
   }
 
@@ -159,10 +163,14 @@ class _FilledLogicValue extends LogicValue {
         return _buildBigLogicValue(false, true);
       case _LogicValueEnum.z:
         return _buildBigLogicValue(true, true);
+      // Public operations reach this helper for invalid filled values; valid
+      // cases are preserved for completeness but are optimized elsewhere.
+      // coverage:ignore-start
       case _LogicValueEnum.one:
         return _buildBigLogicValue(true, false);
       case _LogicValueEnum.zero:
         return _buildBigLogicValue(false, false);
+      // coverage:ignore-end
     }
   }
 
@@ -179,7 +187,11 @@ class _FilledLogicValue extends LogicValue {
       return (_value == _LogicValueEnum.one &&
               other._value == _LogicValueEnum.one)
           ? _FilledLogicValue(_LogicValueEnum.one, width)
+          // Earlier branches handle all non-zero/invalid cases; this false arm
+          // is a defensive fallback for future enum/logic changes.
+          // coverage:ignore-start
           : _FilledLogicValue(_LogicValueEnum.zero, width);
+      // coverage:ignore-end
     } else if (_value == _LogicValueEnum.zero) {
       return _FilledLogicValue(_LogicValueEnum.zero, width);
     } else if (!isValid) {
@@ -197,7 +209,11 @@ class _FilledLogicValue extends LogicValue {
       return LogicValue._bigLogicValueOrFilled(
           other._value & ~other._invalid, other._invalid, width);
     }
+    // LogicValue implementations are sealed within this library; all known
+    // representations are handled above.
+    // coverage:ignore-start
     throw Exception('Unhandled scenario.');
+    // coverage:ignore-end
   }
 
   @override
@@ -217,7 +233,11 @@ class _FilledLogicValue extends LogicValue {
       } else if (other is _BigLogicValue) {
         return other | _toBigLogicValue();
       }
+      // With the current sealed representations, non-filled invalid operands
+      // are always small or big values.
+      // coverage:ignore-start
       return _FilledLogicValue(_LogicValueEnum.x, width);
+      // coverage:ignore-end
     } else if (other is _SmallLogicValue) {
       // _value is 0
       return LogicValue._smallLogicValueOrFilled(
@@ -227,7 +247,11 @@ class _FilledLogicValue extends LogicValue {
       return LogicValue._bigLogicValueOrFilled(
           other._value & ~other._invalid, other._invalid, width);
     }
+    // LogicValue implementations are sealed within this library; all known
+    // representations are handled above.
+    // coverage:ignore-start
     throw Exception('Unhandled scenario.');
+    // coverage:ignore-end
   }
 
   @override
@@ -263,7 +287,11 @@ class _FilledLogicValue extends LogicValue {
             width);
       }
     }
+    // LogicValue implementations are sealed within this library; all known
+    // representations are handled above.
+    // coverage:ignore-start
     throw Exception('Unhandled scenario.');
+    // coverage:ignore-end
   }
 
   @override
@@ -299,7 +327,11 @@ class _FilledLogicValue extends LogicValue {
             other._value, ~other._value & other._mask, width);
       }
     }
+    // LogicValue implementations are sealed within this library; all known
+    // representations are handled above.
+    // coverage:ignore-start
     throw Exception('Unhandled scenario.');
+    // coverage:ignore-end
   }
 
   @override

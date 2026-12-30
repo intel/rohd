@@ -111,6 +111,16 @@ void main() {
     });
   });
 
+  test('rejects invalid widths and multi-bit edge helpers', () {
+    expect(() => Logic(width: -1), throwsA(isA<LogicConstructionException>()));
+
+    final multiBit = Logic(width: 2);
+    expect(() => multiBit.negedge, throwsException);
+    expect(() => multiBit.posedge, throwsException);
+    expect(() => multiBit.nextNegedge, throwsException);
+    expect(() => multiBit.nextPosedge, throwsException);
+  });
+
   test('packed simple logic returns itself', () {
     final logic = Logic();
     expect(logic.packed, logic);
@@ -147,6 +157,98 @@ void main() {
     expect(empty.abs(), same(empty));
   });
 
+  test('zero-width absolute value returns itself', () {
+    final logic = Logic(width: 0);
+    expect(logic.abs(), same(logic));
+  });
+
+  test('nextChanged reports the next simulator-tick value change', () async {
+    final logic = Logic()..put(0);
+    final nextChange = logic.nextChanged;
+
+    Simulator.registerAction(10, () => logic.put(1));
+    await Simulator.run();
+
+    final event = await nextChange;
+    expect(event.previousValue, LogicValue.zero);
+    expect(event.newValue, LogicValue.one);
+  });
+
+  test('put truncates wider values to the signal width', () {
+    final logic = Logic(width: 2)..put(LogicValue.ofString('101'));
+
+    expect(logic.value, LogicValue.ofString('01'));
+  });
+
+  test('recursive glitch puts resolve as contention', () {
+    final logic = Logic();
+
+    logic.glitch.listen((_) => logic.put(0));
+    logic.put(1);
+
+    expect(logic.value, LogicValue.x);
+  });
+
+  test('rejects duplicate drivers and invalid conditional assignments', () {
+    final driven = Logic()..gets(Logic());
+    expect(() => driven <= Logic(), throwsException);
+
+    expect(() => Const(0) < Logic(), throwsException);
+  });
+
+  test('rejects width mismatches and self-connections', () {
+    expect(
+      () => Logic(width: 2) <= Logic(width: 3),
+      throwsA(isA<SignalWidthMismatchException>()),
+    );
+
+    final logic = Logic();
+    expect(() => logic <= logic, throwsA(isA<SelfConnectingLogicException>()));
+  });
+
+  test('net constant shifts expand to net-friendly logic', () {
+    final net = LogicNet(width: 4);
+    final constShift = Const(1, width: 2);
+
+    expect(net >> constShift, isA<Logic>());
+    expect(net << constShift, isA<Logic>());
+    expect(net >>> constShift, isA<Logic>());
+  });
+
+  test('conditional arithmetic shorthands create conditionals', () {
+    final logic = Logic(width: 4);
+    final shifted = Logic(width: 4);
+
+    expect(logic.incr(), isA<Conditional>());
+    expect(logic.incr(s: (_) => shifted), isA<Conditional>());
+    expect(logic.decr(), isA<Conditional>());
+    expect(logic.decr(s: (_) => shifted), isA<Conditional>());
+    expect(logic.mulAssign(2), isA<Conditional>());
+    expect(logic.mulAssign(2, s: (_) => shifted), isA<Conditional>());
+    expect(logic.divAssign(2), isA<Conditional>());
+    expect(logic.divAssign(2, s: (_) => shifted), isA<Conditional>());
+  });
+
+  test('rejects invalid indexes and invalid extension widths', () {
+    expect(Logic(width: 4)[Logic(width: 2)], isA<Logic>());
+    expect(() => Logic(width: 4)[Object()], throwsException);
+    expect(() => Logic(width: 4).zeroExtend(3), throwsException);
+    expect(() => Logic(width: 4).signExtend(3), throwsException);
+  });
+
+  test('sign extension and net replication preserve expected widths', () {
+    expect(Logic().signExtend(4).width, 4);
+    expect(Logic(width: 4).signExtend(4).width, 4);
+    expect(LogicNet(width: 2).replicate(3).width, 6);
+  });
+
+  test('withSet rejects negative start index', () {
+    expect(
+      () => Logic(width: 4).withSet(-1, Logic()),
+      throwsA(isA<RangeError>()),
+    );
+  });
+
   test('getRange on filled constants returns a constant', () {
     for (final fillValue in [
       LogicValue.zero,
@@ -167,5 +269,14 @@ void main() {
 
     expect(range, isNot(isA<Const>()));
     expect(range.parentModule, isA<BusSubset>());
+  });
+
+  test('PutException includes signal context and failure reason', () {
+    final exception = PutException('data', 'width mismatch');
+
+    expect(
+      exception.toString(),
+      'Failed to put value on signal (data): width mismatch',
+    );
   });
 }

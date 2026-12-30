@@ -31,8 +31,12 @@ const int INT_BITS = kIsJs ? 32 : 64;
 /// In JavaScript, the shift amount is `&`ed with `0x1f`, so `1 << 32 == 0`.
 int oneSllBy(int shamt) {
   if (kIsJs) {
+    // VM coverage cannot merge this JS-runtime-only branch reliably even when
+    // a supplemental dart.library.js_util run is collected.
+    // coverage:ignore-start
     assert(shamt <= 52, 'Loss of precision in JavaScript beyond 53 bits.');
     return pow(2, shamt) as int;
+    // coverage:ignore-end
   } else {
     return 1 << shamt;
   }

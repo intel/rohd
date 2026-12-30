@@ -69,6 +69,15 @@ class HierarchicalInterface extends PairInterface {
   HierarchicalInterface clone() => HierarchicalInterface();
 }
 
+class RegistrationInterface extends PairInterface {
+  void addSubInterfaceForTest(String name) {
+    addSubInterface(name, SubInterface());
+  }
+
+  @override
+  RegistrationInterface clone() => RegistrationInterface();
+}
+
 class SimpleProvider extends Module {
   late final SimpleInterface _intf;
   SimpleProvider(SimpleInterface intf) {
@@ -550,6 +559,33 @@ void main() {
           HierarchicalInterface(excludeSubInterfaces: true),
           {PairDirection.fromProvider}),
       throwsA(isA<InterfaceTypeException>()),
+    );
+    expect(
+      () => HierarchicalInterface().receiveOther(
+          HierarchicalInterface(excludeSubInterfaces: true),
+          {PairDirection.fromConsumer}),
+      throwsA(isA<InterfaceTypeException>()),
+    );
+    expect(
+      () => HierarchicalInterface().conditionalDriveOther(
+          HierarchicalInterface(excludeSubInterfaces: true),
+          {PairDirection.fromProvider}),
+      throwsA(isA<InterfaceTypeException>()),
+    );
+    expect(
+      () => HierarchicalInterface().conditionalReceiveOther(
+          HierarchicalInterface(excludeSubInterfaces: true),
+          {PairDirection.fromConsumer}),
+      throwsA(isA<InterfaceTypeException>()),
+    );
+  });
+
+  test('duplicate sub-interface names are rejected', () {
+    final interface = RegistrationInterface()..addSubInterfaceForTest('sub');
+
+    expect(
+      () => interface.addSubInterfaceForTest('sub'),
+      throwsA(isA<InterfaceNameException>()),
     );
   });
 }

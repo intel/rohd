@@ -34,6 +34,15 @@ class _Top extends Module {
   }
 }
 
+class _DuplicateAdderTop extends Module {
+  _DuplicateAdderTop() {
+    final a = addInput('a', Logic(width: 8), width: 8);
+    final b = addInput('b', Logic(width: 8), width: 8);
+    addOutput('first', width: 8) <= _Adder(a, b).output('y');
+    addOutput('second', width: 8) <= _Adder(a, b).output('y');
+  }
+}
+
 void main() {
   tearDown(() {
     SourceTracer.clear();
@@ -186,6 +195,81 @@ void main() {
     expect(
       File('${dir.path}/${top.definitionName}.flc.json').existsSync(),
       isFalse,
+    );
+  });
+
+  test('TraceService handles unavailable and directory outputs', () async {
+    expect(
+      () => TraceService(_Top(Logic(width: 8), Logic(width: 8))),
+      throwsA(isA<ModuleNotBuiltException>()),
+    );
+    final untraced = _Top(Logic(width: 8), Logic(width: 8));
+    await untraced.build();
+    final unavailable = TraceService(untraced, register: false);
+
+    expect(unavailable.hasTraces, isFalse);
+    expect(unavailable.flcHierarchy, isNull);
+    expect(unavailable.toJson()['status'], 'unavailable');
+    expect(unavailable.flcJson, contains('unavailable'));
+    expect(unavailable.flcForModule('Missing'), isNull);
+    expect(unavailable.flcModuleJson('Missing'), contains('unavailable'));
+    expect(unavailable.flcHtml, isNull);
+    expect(unavailable.singleFileSvFileMap('unused.sv'), isEmpty);
+    expect(
+      unavailable.singleFileSvFileMapByModule('unused.sv'),
+      isEmpty,
+    );
+    expect(unavailable.write, throwsStateError);
+    expect(unavailable.writeHtml, throwsStateError);
+
+    final duplicate = _DuplicateAdderTop();
+    await duplicate.build();
+    final duplicateTrace = TraceService(duplicate, register: false);
+    expect(
+      () => duplicateTrace.flcForModule('Adder'),
+      throwsArgumentError,
+    );
+
+    final emptyDirectory =
+        Directory.systemTemp.createTempSync('flc_unavailable_');
+    addTearDown(() => emptyDirectory.deleteSync(recursive: true));
+    unavailable
+      ..write(emptyDirectory.path)
+      ..writeHtml(emptyDirectory.path)
+      ..writeSingleFileFlc(emptyDirectory.path);
+    expect(emptyDirectory.listSync(), isEmpty);
+
+    await Simulator.reset();
+    SourceTracer.activate();
+    final traced = _Top(Logic(width: 8), Logic(width: 8));
+    await traced.build();
+    final service = SystemVerilogService(traced, register: false);
+    final trace = TraceService(
+      traced,
+      svService: service,
+      register: false,
+    );
+    final outputDirectory =
+        Directory.systemTemp.createTempSync('flc_directory_');
+    addTearDown(() => outputDirectory.deleteSync(recursive: true));
+
+    expect(trace.flcForModule(traced.definitionName), isNotNull);
+    expect(trace.flcModuleJson('Missing'), contains('unavailable'));
+    expect(trace.flcModuleJsonForModule(traced), contains('"version":6'));
+    expect(trace.flcHtml, contains('<!DOCTYPE html>'));
+    trace
+      ..writeFlcFiles(outputDirectory.path)
+      ..writeFlcHtml(outputDirectory.path)
+      ..writeSingleFileFlc(outputDirectory.path);
+    expect(
+      File('${outputDirectory.path}/${traced.definitionName}.flc.json')
+          .existsSync(),
+      isTrue,
+    );
+    expect(
+      File('${outputDirectory.path}/${traced.definitionName}.flc.html')
+          .existsSync(),
+      isTrue,
     );
   });
 

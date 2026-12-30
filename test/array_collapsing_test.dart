@@ -88,6 +88,23 @@ class PartialArrayRangeAssignment extends Module {
   }
 }
 
+/// Attempts to assign the same destination array element twice from one source
+/// array. Public `Logic` connectivity rejects this before synthesis can see the
+/// ambiguous destination tiling.
+class DuplicateDestinationArrayRangeAssignment extends Module {
+  DuplicateDestinationArrayRangeAssignment()
+      : super(name: 'duplicate_destination_array_range_assignment') {
+    final src = addInputArray('src', LogicArray([6], 1), dimensions: [6]);
+    final dst = LogicArray([6], 1, name: 'dst');
+
+    dst.elements[2] <= src.elements[2];
+    dst.elements[2] <= src.elements[3];
+    dst.elements[3] <= src.elements[3];
+
+    addOutput('y', width: 6) <= dst.elements.rconcat();
+  }
+}
+
 /// Partially assigns a range through an intermediate array.  The two range
 /// assignments should compose so the intermediate array can be pruned.
 class ChainedPartialArrayRangeAssignment extends Module {
@@ -1454,6 +1471,101 @@ class PureSelfLoopNetBus extends Module {
       WholeNetBusChild(bus, mirror, n: 2);
     }
   }
+}
+
+/// Whole-net-bus collapse scenarios that intentionally vary one connectivity
+/// guard at a time while keeping the surrounding graph shape fixed.
+enum WholeNetBusStressVariant {
+  collapsible,
+  expressionlessConsumer,
+  wideDefiner,
+  partialDefiners,
+  duplicateDefiner,
+  subsetOfSubset,
+  internalSourceExtraUse,
+  floatingSourceExtraUse,
+}
+
+/// A child whose inout port is intentionally expressionless for synthesis.
+class ExpressionlessWholeNetBusChild extends Module with SystemVerilog {
+  ExpressionlessWholeNetBusChild(LogicNet data, LogicNet mirror, {int n = 4})
+      : super(name: 'expressionless_whole_net_bus_child') {
+    data = addInOut('data', data, width: n);
+    mirror = addInOut('mirror', mirror, width: n);
+    mirror <= data;
+  }
+
+  @override
+  List<String> get expressionlessInputs => const ['data'];
+
+  @override
+  String? definitionVerilog(String definitionType) => null;
+}
+
+/// Synthetic whole-net-bus collapse stress fixture.
+class WholeNetBusCollapseStress extends Module {
+  WholeNetBusCollapseStress(this.variant)
+      : super(name: 'whole_net_bus_collapse_stress') {
+    const n = 4;
+    final netPorts = [
+      for (var i = 0; i < n; i++) addInOut('net$i', LogicNet()),
+    ];
+    final mirror = addInOut('mirror', LogicNet(width: n), width: n);
+    final bus = variant == WholeNetBusStressVariant.subsetOfSubset
+        ? LogicNet(width: n + 1, name: 'outer', naming: Naming.mergeable)
+            .getRange(0, n) as LogicNet
+        : LogicNet(width: n, name: 'bus', naming: Naming.mergeable);
+
+    switch (variant) {
+      case WholeNetBusStressVariant.wideDefiner:
+        final pair = addInOut('pair', LogicNet(width: 2), width: 2);
+        bus.slice(1, 0) <= pair;
+        for (var bit = 2; bit < n; bit++) {
+          bus.slice(bit, bit) <= netPorts[bit];
+        }
+      case WholeNetBusStressVariant.partialDefiners:
+        for (var bit = 0; bit < n - 1; bit++) {
+          bus.slice(bit, bit) <= netPorts[bit];
+        }
+      case WholeNetBusStressVariant.duplicateDefiner:
+        bus.slice(0, 0) <= netPorts[0];
+        bus.slice(0, 0) <= netPorts[1];
+        bus.slice(1, 1) <= netPorts[1];
+        bus.slice(2, 2) <= netPorts[2];
+      case WholeNetBusStressVariant.internalSourceExtraUse:
+        final source = LogicNet(name: 'source', naming: Naming.mergeable);
+        final extra = addInOut('extra', LogicNet());
+        source <= netPorts[0];
+        NetPassthrough(source, extra);
+        bus.slice(0, 0) <= source;
+        for (var bit = 1; bit < n; bit++) {
+          bus.slice(bit, bit) <= netPorts[bit];
+        }
+        addOutput('sourceTap') <= source;
+      case WholeNetBusStressVariant.floatingSourceExtraUse:
+        final source = LogicNet(name: 'source', naming: Naming.mergeable);
+        final extra = addInOut('extra', LogicNet());
+        NetPassthrough(source, extra);
+        bus.slice(0, 0) <= source;
+        for (var bit = 1; bit < n; bit++) {
+          bus.slice(bit, bit) <= netPorts[bit];
+        }
+      case WholeNetBusStressVariant.collapsible:
+      case WholeNetBusStressVariant.expressionlessConsumer:
+      case WholeNetBusStressVariant.subsetOfSubset:
+        for (var bit = 0; bit < n; bit++) {
+          bus.slice(bit, bit) <= netPorts[bit];
+        }
+    }
+
+    if (variant == WholeNetBusStressVariant.expressionlessConsumer) {
+      ExpressionlessWholeNetBusChild(bus, mirror);
+    } else {
+      WholeNetBusChild(bus, mirror, n: n);
+    }
+  }
+
+  final WholeNetBusStressVariant variant;
 }
 
 /// Models the `connectPorts(top.bit_i, child.netPort[i])` receiver scenario:
@@ -3682,6 +3794,20 @@ void main() {
     SimCompare.checkIverilogVector(mod, vectors);
   });
 
+  test('duplicate destination array assignments are rejected before synthesis',
+      () {
+    expect(
+      DuplicateDestinationArrayRangeAssignment.new,
+      throwsA(
+        isA<Exception>().having(
+          (exception) => exception.toString(),
+          'message',
+          contains('is already connected'),
+        ),
+      ),
+    );
+  });
+
   test('packed multidimensional partial assignments collapse inner range',
       () async {
     final mod = PartialInnerArrayRangeAssignment();
@@ -4397,6 +4523,51 @@ void main() {
   });
 
   group('flat net bus collapsing', () {
+    for (final variant in WholeNetBusStressVariant.values) {
+      test('whole net bus stress fixture covers ${variant.name}', () async {
+        final mod = WholeNetBusCollapseStress(variant);
+        await mod.build();
+        final topBody = _topModuleBody(mod.dumpSystemVerilog());
+
+        switch (variant) {
+          case WholeNetBusStressVariant.collapsible:
+            expect(topBody, isNot(contains('net_connect')));
+            expect(topBody, isNot(contains('wire [3:0] bus')));
+            expect(topBody, contains('.data(({'));
+          case WholeNetBusStressVariant.expressionlessConsumer:
+            expect(topBody, contains('wire [3:0] data'));
+            expect(topBody, contains('net_connect'));
+            expect(topBody, contains('.data(data)'));
+          case WholeNetBusStressVariant.wideDefiner:
+            expect(topBody, contains('wire [3:0] data'));
+            expect(topBody, contains('net_connect'));
+            expect(topBody, isNot(contains('.data(({')));
+          case WholeNetBusStressVariant.partialDefiners:
+            expect(topBody, contains('wire [3:0] data'));
+            expect(topBody, contains('net_connect'));
+            expect(topBody, isNot(contains('.data(({')));
+          case WholeNetBusStressVariant.duplicateDefiner:
+            expect(topBody, contains('wire [3:0] data'));
+            expect(topBody, contains('net_connect'));
+            expect(topBody, isNot(contains('.data(({')));
+          case WholeNetBusStressVariant.subsetOfSubset:
+            expect(topBody, contains('outer'));
+            expect(topBody, contains('net_connect'));
+            expect(topBody, isNot(contains('.data(({')));
+          case WholeNetBusStressVariant.internalSourceExtraUse:
+            expect(topBody, contains('sourceTap'));
+            expect(topBody, contains('NetPassthrough'));
+            expect(topBody, isNot(contains('wire [3:0] data')));
+            expect(topBody, contains('.data(({'));
+          case WholeNetBusStressVariant.floatingSourceExtraUse:
+            expect(topBody, contains('wire [3:0] data'));
+            expect(topBody, contains('NetPassthrough'));
+            expect(topBody, contains('net_connect'));
+            expect(topBody, isNot(contains('.data(({')));
+        }
+      });
+    }
+
     // Cleared BusSubset instances can claim names before surviving signals.
     test('cleared bus subsets do not claim better surviving basenames',
         () async {

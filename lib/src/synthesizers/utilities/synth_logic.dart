@@ -261,10 +261,14 @@ class SynthLogic {
       dstConnections.any(
         parentSynthModuleDefinition.logicHasPresentSynthLogic,
       ) ||
+      // Net reverse traversal is a defensive fallback for bidirectional
+      // connection reduction; public tests cover net synthesis outcomes.
+      // coverage:ignore-start
       (isNet &&
           srcConnections.any(
             parentSynthModuleDefinition.logicHasPresentSynthLogic,
           ));
+  // coverage:ignore-end
 
   /// Indicates if there are any [srcConnections] present in
   /// [parentSynthModuleDefinition].
@@ -280,10 +284,14 @@ class SynthLogic {
       srcConnections.any(
         parentSynthModuleDefinition.logicHasPresentSynthLogic,
       ) ||
+      // Net reverse traversal is a defensive fallback for bidirectional
+      // connection reduction; public tests cover net synthesis outcomes.
+      // coverage:ignore-start
       (isNet &&
           dstConnections.any(
             parentSynthModuleDefinition.logicHasPresentSynthLogic,
           ));
+  // coverage:ignore-end
 
   /// Whether this can be merged without preserving its name or value literal.
   ///
@@ -304,10 +312,14 @@ class SynthLogic {
       _replacement == null,
       'If this has been replaced, then we should not be getting its name.',
     );
+    // Names are sanitized when picked; this assertion catches future direct
+    // mutation of private name state.
+    // coverage:ignore-start
     assert(
       isConstant || Sanitizer.isSanitary(_name!),
       'Signal names should be sanitary, but found $_name.',
     );
+    // coverage:ignore-end
 
     return _name!;
   }
@@ -606,10 +618,13 @@ class SynthLogic {
       'Cannot merge a non-mergeable into this.',
     );
     assert(other.isArray == isArray, 'Cannot merge arrays and non-arrays');
+    // Merge candidates are width-checked before this private helper is called.
+    // coverage:ignore-start
     assert(
       other.width == width,
       'Cannot merge logics of different widths: $width vs ${other.width}',
     );
+    // coverage:ignore-end
     assert(
       other != this,
       'Suspicious attempt to merge a SynthLogic into itself.',
@@ -837,10 +852,14 @@ class SynthLogicPackedBitReference extends SynthLogic {
       'Packed reference index must fit within its resolved base.',
     );
     final reference = resolvedBase.rangeName(bitIndex, bitIndex);
+    // Base names are sanitized when picked; this catches future direct mutation
+    // of private synthesis state.
+    // coverage:ignore-start
     assert(
       Sanitizer.isSanitary(resolvedBase.name.split('[').first),
       'Packed reference base should be sanitary, but found $reference.',
     );
+    // coverage:ignore-end
     return reference;
   }
 

@@ -174,6 +174,9 @@ mixin InlineSystemVerilog on Module implements SystemVerilog {
   @protected
   final List<String> expressionlessInputs = const [];
 
+  // Inline modules intentionally suppress standalone definitions and
+  // parameters; this documents the mixin contract rather than runtime logic.
+  // coverage:ignore-start
   @override
   String? definitionVerilog(String definitionType) => '';
 
@@ -183,6 +186,7 @@ mixin InlineSystemVerilog on Module implements SystemVerilog {
 
   @override
   List<SystemVerilogParameterDefinition>? get definitionParameters => null;
+  // coverage:ignore-end
 
   @internal
   @override

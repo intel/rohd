@@ -1,4 +1,4 @@
-// Copyright (C) 2023-2025 Intel Corporation
+// Copyright (C) 2023-2026 Intel Corporation
 // SPDX-License-Identifier: BSD-3-Clause
 //
 // iterable_removable_queue_test.dart
@@ -78,6 +78,29 @@ void main() {
       expect(q2.isEmpty, true);
     });
 
+    test('takeAll transfers into an empty queue and ignores an empty queue',
+        () {
+      final receiver = IterableRemovableQueue<int>();
+      final donor = buildQueue();
+
+      receiver.takeAll(donor);
+
+      expect(receiver.size, numItems);
+      expect(donor.isEmpty, isTrue);
+
+      receiver.takeAll(donor);
+      expect(receiver.size, numItems);
+    });
+
+    test('takeAll from self leaves queue unchanged', () {
+      final q = buildQueue();
+
+      q.takeAll(q);
+
+      expect(q.size, numItems);
+      expect(getCount(q), numItems);
+    });
+
     test('size', () {
       final q = buildQueue();
       expect(getCount(q), numItems);
@@ -85,6 +108,34 @@ void main() {
     });
 
     group('patrol', () {
+      test('clears a single removable item before adding', () {
+        final removableItems = <int>{};
+        final q = IterableRemovableQueue<int>(
+          removeWhere: removableItems.contains,
+        )..add(1);
+
+        removableItems.add(1);
+        q.add(2);
+
+        expect(q.size, 1);
+        q.iterate(action: expectAsync1((item) => expect(item, 2)));
+      });
+
+      test('clears the final patrol item after removing earlier items', () {
+        final removableItems = <int>{};
+        final q = IterableRemovableQueue<int>(
+          removeWhere: removableItems.contains,
+        )
+          ..add(1)
+          ..add(2);
+
+        removableItems.addAll([1, 2]);
+        q.add(3);
+
+        expect(q.size, 1);
+        q.iterate(action: expectAsync1((item) => expect(item, 3)));
+      });
+
       test('patrol removes even when added', () {
         final q = buildQueue(removeWhere: (i) => i.isEven);
         expect(q.size, numItems / 2);
@@ -172,6 +223,57 @@ void main() {
 
         expect(biggestQueueSize, lessThan(100));
       });
+    });
+
+    test('iterate removes changed items and processes retained items', () {
+      final removableItems = <int>{2};
+      final q = IterableRemovableQueue<int>(
+        removeWhere: removableItems.contains,
+      )
+        ..add(1)
+        ..add(2)
+        ..add(3);
+      final visited = <int>[];
+
+      q.iterate(action: visited.add);
+
+      expect(visited, [1, 3]);
+      expect(q.size, 2);
+    });
+
+    test('iterate clears a single removable item', () {
+      final item = LateRemovable(1);
+      final q = IterableRemovableQueue<LateRemovable>(
+        removeWhere: (item) => item.doRemove,
+      )..add(item);
+
+      item.doRemove = true;
+
+      q.iterate(action: (_) => fail('removed item should not be visited'));
+
+      expect(q.isEmpty, isTrue);
+      expect(q.size, 0);
+    });
+
+    test('iterate removes first, middle, and last items', () {
+      final items = List.generate(5, (i) => LateRemovable(i + 1));
+      final q = IterableRemovableQueue<LateRemovable>(
+        removeWhere: (item) => item.doRemove,
+      );
+      items.forEach(q.add);
+      for (final item in [items[0], items[2], items[4]]) {
+        item.doRemove = true;
+      }
+      final visited = <int>[];
+
+      q.iterate(action: (item) => visited.add(item.i));
+
+      expect(visited, [2, 4]);
+      expect(q.size, 2);
+
+      final retained = <int>[];
+      q.iterate(action: (item) => retained.add(item.i));
+      expect(retained, [2, 4]);
     });
   });
 }

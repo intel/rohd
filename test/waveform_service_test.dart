@@ -17,6 +17,7 @@ import 'dart:typed_data';
 import 'package:rohd/rohd.dart';
 import 'package:rohd/src/utilities/executable.dart';
 import 'package:rohd/src/utilities/vcd_parser.dart';
+import 'package:rohd_hierarchy/rohd_hierarchy.dart';
 import 'package:test/test.dart';
 
 class _SimpleWaveModule extends Module {
@@ -65,6 +66,14 @@ class _ValueChangeRecordingService extends WaveformService {
   @override
   void onValueChange(Logic signal, int timestamp) {
     changedNames.putIfAbsent(timestamp, () => {}).add(signal.name);
+  }
+}
+
+class _LargeWaveModule extends Module {
+  _LargeWaveModule() {
+    for (var index = 0; index < 5000; index++) {
+      addOutput('out_$index') <= Const(index.isEven ? 0 : 1);
+    }
   }
 }
 
@@ -143,6 +152,26 @@ void main() {
     await Simulator.reset();
     ModuleServices.instance.reset();
     WaveformDataService.instance.clear();
+  });
+
+  test('rejects unbuilt module', () {
+    expect(() => WaveformService(_SimpleWaveModule(Logic())),
+        throwsA(isA<ModuleNotBuiltException>()));
+  });
+
+  test('flushes large buffered dumps', () async {
+    final module = _LargeWaveModule();
+    await module.build();
+    const dumpName = 'largeBufferedDump';
+    addTearDown(() {
+      final file = File(temporaryDumpPath(dumpName));
+      if (file.existsSync()) {
+        file.deleteSync();
+      }
+    });
+    createTemporaryDump(module, dumpName);
+    await Simulator.run();
+    expect(File(temporaryDumpPath(dumpName)).lengthSync(), greaterThan(100000));
   });
 
   test('registers with ModuleServices by default', () async {
@@ -715,14 +744,56 @@ void main() {
     final signalId = dataService.signalAddressMap.keys.firstWhere(
       (id) => id.endsWith('/a'),
     );
+    final address = dataService.signalAddressMap[signalId]!;
     final waveform = jsonDecode(
-      dataService.getWaveformsJSON(jsonEncode([signalId]), 0, 10),
+      dataService.getWaveformsJSON(jsonEncode([signalId, 'missing']), 0, 10),
     ) as List<dynamic>;
-    final signalData = waveform.single as Map<String, dynamic>;
+    final signalData = waveform.first as Map<String, dynamic>;
 
     expect(dataService.isFstBacked, isTrue);
     expect(signalData['signalId'], equals(signalId));
     expect(signalData['data'], isNotEmpty);
+    expect((waveform.last as Map<String, dynamic>)['data'], isEmpty);
+    expect(
+      dataService
+          .valueAtAddress(OccurrenceAddress.fromDotString(address), time: 10)
+          .value,
+      isNot('x'),
+    );
+    expect(
+      jsonDecode(dataService.getDataSinceJSON(jsonEncode([signalId]), 0)),
+      isNotEmpty,
+    );
+    expect(
+      jsonDecode(dataService.getDataWithTimepointsJSON(
+        jsonEncode({signalId: '-1'}),
+      )),
+      isNotEmpty,
+    );
+    expect(
+      (jsonDecode(dataService.getSnapshotJSON(10))
+          as Map<String, dynamic>)['signals'],
+      isNotEmpty,
+    );
+    expect(
+      (jsonDecode(dataService.getSnapshotCompactJSON(10))
+          as Map<String, dynamic>)['v'],
+      isNotEmpty,
+    );
+    expect(
+      jsonDecode(dataService.getWaveformsCompactJSON(
+        jsonEncode([address, '999']),
+        0,
+        10,
+      )),
+      hasLength(1),
+    );
+    expect(
+      jsonDecode(dataService.getDataWithTimepointsCompactJSON(
+        jsonEncode({address: -1, '999': 0}),
+      )),
+      hasLength(1),
+    );
 
     File(dumpPath).deleteSync();
   });

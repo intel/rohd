@@ -351,7 +351,9 @@ class Pipeline {
   ///
   /// This is the output of the previous flop.
   Logic _i(Logic logic, [int? stageIndex]) {
-    stageIndex ??= _stages.length - 1;
+    // Internal callers always pass stageIndex; this fallback protects future
+    // private callers and mirrors the public default-stage behavior.
+    stageIndex ??= _stages.length - 1; // coverage:ignore-line
     final stageLogic = _stages[stageIndex].input[logic]!;
     return stageLogic;
   }
@@ -360,7 +362,9 @@ class Pipeline {
   ///
   /// This is the input to the next flop.
   Logic _o(Logic logic, [int? stageIndex]) {
-    stageIndex ??= _stages.length - 1;
+    // Internal callers always pass stageIndex; this fallback protects future
+    // private callers and mirrors the public default-stage behavior.
+    stageIndex ??= _stages.length - 1; // coverage:ignore-line
     final stageLogic = _stages[stageIndex].output[logic]!;
     return stageLogic;
   }

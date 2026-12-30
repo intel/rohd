@@ -183,5 +183,12 @@ void main() {
       ];
       await SimCompare.checkVectors(ftm, vectors);
     });
+
+    test('flop rejects multi-bit clock', () {
+      expect(
+        () => FlipFlop(Logic(width: 2), Logic()),
+        throwsA(isA<Exception>()),
+      );
+    });
   });
 }

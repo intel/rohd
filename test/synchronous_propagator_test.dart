@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 //
 // synchronous_propagator_test.dart
-// Tests for listeners being added, cancelled, and adopted around emitting.
+// Tests for synchronous propagation utilities.
 //
 // 2026 December 29
 // Author: Desmond A. Kirkpatrick <desmond.a.kirkpatrick@intel.com>
@@ -103,5 +103,45 @@ void main() {
     propagator.add(2);
     expect(calls, ['a1', 'b1', 'c1', 'a2', 'c2']);
     expect(other.emitter.hasListeners, isFalse);
+  });
+
+  group('SynchronousPropagator', () {
+    test('reports active emission and rejects reentrant adds when configured',
+        () {
+      final propagator = SynchronousPropagator<int>()..throwOnReentrance = true;
+      final seen = <int>[];
+
+      propagator.emitter.listen((value) {
+        seen.add(value);
+        expect(propagator.emitter.isEmitting, isTrue);
+        expect(() => propagator.add(value + 1), throwsException);
+      });
+
+      expect(propagator.emitter.isEmitting, isFalse);
+      propagator.add(1);
+      expect(propagator.emitter.isEmitting, isFalse);
+      expect(seen, [1]);
+    });
+
+    test('can adopt listeners and cancel subscriptions idempotently', () {
+      final first = SynchronousPropagator<int>();
+      final second = SynchronousPropagator<int>();
+      final seen = <int>[];
+
+      final subscription = second.emitter.listen(seen.add);
+      first.emitter.adopt(second.emitter);
+
+      second.add(1);
+      expect(seen, isEmpty);
+
+      first.add(2);
+      expect(seen, [2]);
+
+      subscription
+        ..cancel()
+        ..cancel();
+      first.add(3);
+      expect(seen, [2]);
+    });
   });
 }

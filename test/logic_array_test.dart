@@ -624,6 +624,13 @@ void main() {
       expect(arr.elementWidth, 0);
     });
 
+    test('string identifies array members and net arrays', () {
+      final nestedArray = LogicArray.net([2, 2], 1);
+
+      expect(nestedArray.toString(), contains('[Net]'));
+      expect(nestedArray.elements.first.toString(), contains('index 0 of'));
+    });
+
     test('empty multi-dim array', () {
       final arr = LogicArray([5, 2, 0, 3], 6);
       expect(arr.width, 0);

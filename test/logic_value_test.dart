@@ -100,13 +100,19 @@ void main() {
       expect(LogicValue.zero.toBool(), equals(false));
       expect(LogicValue.x.toBool, throwsA(isA<Exception>()));
       expect(LogicValue.z.toBool, throwsA(isA<Exception>()));
+      expect(() => LogicValue.ofString('10').toBool(),
+          throwsA(isA<LogicValueConversionException>()));
       expect(LogicValue.one.toInt(), equals(1));
       expect(LogicValue.zero.toInt(), equals(0));
       expect(LogicValue.x.toInt, throwsA(isA<Exception>()));
       expect(LogicValue.z.toInt, throwsA(isA<Exception>()));
       expect(LogicValue.ofString(''), equals(LogicValue.ofInt(1, 0)));
+      expect(LogicValue.filled(0, LogicValue.one),
+          equals(LogicValue.filled(0, LogicValue.zero)));
       expect(
           <LogicValue>[].concat(), equals(LogicValue.ofBigInt(BigInt.two, 0)));
+      expect(() => LogicValue.filled(2, LogicValue.ofString('10')),
+          throwsA(isA<Exception>()));
     });
 
     test('big unsigned int string', () {
@@ -124,6 +130,8 @@ void main() {
           throwsA(isA<LogicValueConstructionException>()));
       expect(() => LogicValue.ofString('a'),
           throwsA(isA<LogicValueConstructionException>()));
+      expect(() => LogicValue.ofRadixString("4'c0"),
+          throwsA(isA<LogicValueConstructionException>()));
     });
 
     test('LogicValue Construction', () {
@@ -132,6 +140,8 @@ void main() {
       expect(LogicValue.of(BigInt.one, fill: true, width: 2),
           equals(LogicValue.filled(2, LogicValue.one)));
       expect(LogicValue.of(true, fill: true), equals(LogicValue.one));
+      expect(
+          LogicValue.of(true, width: 4), equals(LogicValue.ofString('0001')));
       expect(LogicValue.of('z'), equals(LogicValue.z));
       expect(LogicValue.of('1', fill: true, width: 4),
           equals(LogicValue.filled(4, LogicValue.one)));
@@ -154,6 +164,10 @@ void main() {
               [LogicValue.one, LogicValue.x, LogicValue.ofString('1010')],
               width: 8),
           equals(LogicValue.ofString('001010x1')));
+      expect(LogicValue.of(LogicValue.ofString('1010'), width: 2),
+          equals(LogicValue.ofString('10')));
+      expect(LogicValue.of([LogicValue.x], width: 4),
+          equals(LogicValue.filled(4, LogicValue.x)));
 
       LogicValue.filled(4, LogicValue.one);
 
@@ -222,6 +236,12 @@ void main() {
       expect(LogicValue.z & LogicValue.zero, equals(LogicValue.zero));
       expect(LogicValue.z & LogicValue.x, equals(LogicValue.x));
       expect(LogicValue.z & LogicValue.z, equals(LogicValue.x));
+      expect(LogicValue.filled(4, LogicValue.one) & LogicValue.ofString('10xz'),
+          LogicValue.ofString('10xx'));
+      expect(
+          LogicValue.filled(100, LogicValue.one) &
+              LogicValue.ofString('10xz' * 25),
+          LogicValue.ofString('10xx' * 25));
     });
     test('or', () {
       expect(LogicValue.one | LogicValue.one, equals(LogicValue.one));
@@ -240,6 +260,13 @@ void main() {
       expect(LogicValue.z | LogicValue.zero, equals(LogicValue.x));
       expect(LogicValue.z | LogicValue.x, equals(LogicValue.x));
       expect(LogicValue.z | LogicValue.z, equals(LogicValue.x));
+      expect(
+          LogicValue.filled(4, LogicValue.zero) | LogicValue.ofString('10xz'),
+          LogicValue.ofString('10xx'));
+      expect(
+          LogicValue.filled(100, LogicValue.zero) |
+              LogicValue.ofString('10xz' * 25),
+          LogicValue.ofString('10xx' * 25));
     });
     test('xor', () {
       expect(LogicValue.one ^ LogicValue.one, equals(LogicValue.zero));
@@ -276,6 +303,33 @@ void main() {
       expect(LogicValue.z == LogicValue.zero, equals(false));
       expect(LogicValue.z == LogicValue.x, equals(false));
       expect(LogicValue.z == LogicValue.z, equals(true));
+      expect(LogicValue.filled(4, LogicValue.zero), lv('0000'));
+      expect(LogicValue.filled(4, LogicValue.one), lv('1111'));
+      expect(LogicValue.filled(4, LogicValue.x), lv('xxxx'));
+      expect(LogicValue.filled(4, LogicValue.z), lv('zzzz'));
+      expect(LogicValue.filled(65, LogicValue.zero), lv('0' * 65));
+      expect(LogicValue.filled(65, LogicValue.one), lv('1' * 65));
+      expect(LogicValue.filled(65, LogicValue.x), lv('x' * 65));
+      expect(LogicValue.filled(65, LogicValue.z), lv('z' * 65));
+      expect(LogicValue.filled(4, LogicValue.zero) == lv('0000'), isTrue);
+      expect(LogicValue.filled(4, LogicValue.zero) == lv('0001'), isFalse);
+      expect(LogicValue.filled(4, LogicValue.one) == lv('1111'), isTrue);
+      expect(LogicValue.filled(4, LogicValue.x) == lv('xxxx'), isTrue);
+      expect(LogicValue.filled(4, LogicValue.x) == lv('xxxz'), isFalse);
+      expect(LogicValue.filled(4, LogicValue.z) == lv('zzzz'), isTrue);
+      expect(LogicValue.filled(4, LogicValue.one) == Object(), isFalse);
+      expect(
+          LogicValue.filled(4, LogicValue.one) ==
+              LogicValue.filled(3, LogicValue.one),
+          isFalse);
+      expect(LogicValue.filled(65, LogicValue.zero) == lv('0' * 65), isTrue);
+      expect(LogicValue.filled(65, LogicValue.one) == lv('1' * 65), isTrue);
+      expect(
+          LogicValue.filled(65, LogicValue.one) == lv('${'1' * 64}0'), isFalse);
+      expect(LogicValue.filled(65, LogicValue.x) == lv('x' * 65), isTrue);
+      expect(
+          LogicValue.filled(65, LogicValue.x) == lv('${'x' * 64}z'), isFalse);
+      expect(LogicValue.filled(65, LogicValue.z) == lv('z' * 65), isTrue);
     });
     test('isPosEdge', () {
       expect(
@@ -293,6 +347,9 @@ void main() {
       expect(() => LogicValue.isPosedge(LogicValue.x, LogicValue.one),
           throwsA(isA<Exception>()));
       expect(() => LogicValue.isPosedge(LogicValue.one, LogicValue.z),
+          throwsA(isA<Exception>()));
+      expect(
+          () => LogicValue.isPosedge(LogicValue.ofString('10'), LogicValue.one),
           throwsA(isA<Exception>()));
     });
     test('isNegEdge', () {
@@ -312,6 +369,9 @@ void main() {
           throwsA(isA<Exception>()));
       expect(() => LogicValue.isNegedge(LogicValue.one, LogicValue.z),
           throwsA(isA<Exception>()));
+      expect(
+          () => LogicValue.isNegedge(LogicValue.one, LogicValue.ofString('10')),
+          throwsA(isA<Exception>()));
     });
   });
 
@@ -328,6 +388,10 @@ void main() {
               LogicValue.filled(100, LogicValue.one),
           equals(LogicValue.filled(100, LogicValue.zero)));
       expect(
+          LogicValue.filled(4, LogicValue.one) &
+              LogicValue.filled(4, LogicValue.zero),
+          LogicValue.filled(4, LogicValue.zero));
+      expect(
           // test length mismatch
           () => LogicValue.ofString('0') & LogicValue.ofString('01'),
           throwsA(isA<Exception>()));
@@ -343,6 +407,10 @@ void main() {
           // test for _BigLogicValue case condition
           LogicValue.filled(65, LogicValue.x) & LogicValue.ofInt(55, 65),
           equals(LogicValue.ofString('${'0' * 59}xx0xxx')));
+      expect(
+          LogicValue.filled(65, LogicValue.z) &
+              LogicValue.ofString('${'10' * 32}1'),
+          LogicValue.ofString('${'x0' * 32}x'));
     });
 
     test('or2', () {
@@ -384,6 +452,10 @@ void main() {
           LogicValue.filled(65, LogicValue.z) |
               LogicValue.of('1010', width: 65),
           equals(LogicValue.ofString('${'x' * 59}xx1x1x')));
+      expect(
+          LogicValue.filled(65, LogicValue.x) |
+              LogicValue.ofString('${'10' * 32}1'),
+          LogicValue.ofString('${'1x' * 32}1'));
     });
 
     test('xor2', () {
@@ -420,6 +492,16 @@ void main() {
           LogicValue.filled(65, LogicValue.one) ^
               LogicValue.ofString('${'1' * 61}0000'),
           equals(LogicValue.of(BigInt.from(15), width: 65)));
+      expect(
+          LogicValue.ofString('${'10' * 32}1') ^
+              LogicValue.ofString('${'01' * 32}0'),
+          LogicValue.filled(65, LogicValue.one));
+      expect(LogicValue.filled(4, LogicValue.x) ^ LogicValue.ofString('0101'),
+          LogicValue.filled(4, LogicValue.x));
+      expect(
+          LogicValue.filled(65, LogicValue.z) ^
+              LogicValue.ofString('${'01' * 32}0'),
+          LogicValue.filled(65, LogicValue.x));
 
       // test filled xor with invalid
       expect(
@@ -552,6 +634,8 @@ void main() {
           () => LogicValue.filled(65, LogicValue.one).toInt(),
           throwsA(isA<Exception>()));
       expect(
+          () => LogicValue.ofString('0x').toInt(), throwsA(isA<Exception>()));
+      expect(
           // toBigInt - valid
           LogicValue.filled(65, LogicValue.one).toBigInt(),
           equals(BigInt.parse('36893488147419103231')));
@@ -681,6 +765,12 @@ void main() {
           // isFloating - not floating
           LogicValue.ofString('zzz1').isFloating,
           equals(false));
+      expect(LogicValue.filled(4, LogicValue.x).and(), LogicValue.x);
+      expect(LogicValue.filled(4, LogicValue.x).or(), LogicValue.x);
+      expect(LogicValue.filled(4, LogicValue.x).xor(), LogicValue.x);
+      expect(LogicValue.filled(4, LogicValue.zero).xor(), LogicValue.zero);
+      expect(LogicValue.filled(5, LogicValue.one).xor(), LogicValue.one);
+      expect(LogicValue.filled(4, LogicValue.one).xor(), LogicValue.zero);
     });
   });
 
@@ -968,6 +1058,10 @@ void main() {
       expect(
           LogicValue.filled(10, LogicValue.one) >> LogicValue.ofString('0x10'),
           LogicValue.filled(10, LogicValue.x));
+      expect(LogicValue.ofInt(8, 4) << LogicValue.ofInt(1, INT_BITS + 1),
+          LogicValue.ofInt(0, 4));
+      expect(LogicValue.ofInt(8, 4) << LogicValue.ofInt(1, 2),
+          LogicValue.ofInt(0, 4));
     });
 
     test('unsupported shamt type', () {
@@ -1043,6 +1137,10 @@ void main() {
           LogicValue.ofString('10x1z1')
               .equalsWithDontCare(LogicValue.ofString('101x11')),
           equals(true));
+      expect(
+          LogicValue.ofString('10x1z1')
+              .equalsWithDontCare(LogicValue.ofString('101x1')),
+          equals(false));
     });
     test('equality', () {
       expect(
@@ -1128,6 +1226,9 @@ void main() {
           // mismatched lengths
           () => LogicValue.ofString('0110') >= LogicValue.ofString('011000'),
           throwsA(isA<Exception>()));
+      expect(() => LogicValue.ofString('0110') > 'bad',
+          throwsA(isA<UnsupportedTypeException>()));
+      expect(LogicValue.ofInt(5, INT_BITS + 1) < 6, LogicValue.one);
     });
 
     test('less', () {
@@ -1245,6 +1346,8 @@ void main() {
           //test string
           LogicValue.ofString('000010').abs(),
           equals(LogicValue.ofString('000010')));
+      expect(LogicValue.ofString('x010').abs(),
+          equals(LogicValue.filled(4, LogicValue.x)));
     });
     test('addsub', () {
       expect(
@@ -1269,6 +1372,8 @@ void main() {
           // x involved
           LogicValue.ofString('0000') + LogicValue.ofString('111x'),
           equals(LogicValue.ofString('xxxx')));
+      expect(() => LogicValue.ofString('0001') + 'bad',
+          throwsA(isA<UnsupportedTypeException>()));
       expect(
           // length mismatch
           () => LogicValue.ofString('0000') - LogicValue.ofString('000100'),
@@ -1602,6 +1707,41 @@ void main() {
           // xor - invalid z
           LogicValue.filled(100, LogicValue.z).and(),
           equals(LogicValue.x));
+      expect(
+          LogicValue.filled(4, LogicValue.zero), LogicValue.ofString('0000'));
+      expect(LogicValue.filled(4, LogicValue.one), LogicValue.ofString('1111'));
+      expect(LogicValue.filled(4, LogicValue.x), LogicValue.ofString('xxxx'));
+      expect(LogicValue.filled(4, LogicValue.z), LogicValue.ofString('zzzz'));
+      expect(LogicValue.filled(100, LogicValue.zero),
+          LogicValue.ofString('0' * 100));
+      expect(LogicValue.filled(100, LogicValue.one),
+          LogicValue.ofString('1' * 100));
+      expect(
+          LogicValue.filled(100, LogicValue.x), LogicValue.ofString('x' * 100));
+      expect(
+          LogicValue.filled(100, LogicValue.z), LogicValue.ofString('z' * 100));
+    });
+  });
+
+  group('LogicValue utility helpers', () {
+    test('extend, update, and replicate', () {
+      expect(
+          LogicValue.ofString('10').signExtend(4), LogicValue.ofString('1110'));
+      expect(LogicValue.ofString('1010').withSet(1, LogicValue.ofString('11')),
+          LogicValue.ofString('1110'));
+      expect(LogicValue.ofString('10').replicate(3),
+          LogicValue.ofString('101010'));
+
+      expect(() => LogicValue.ofString('10').extend(1, LogicValue.zero),
+          throwsException);
+      expect(
+          () => LogicValue.ofString('10').extend(4, LogicValue.ofString('10')),
+          throwsException);
+      expect(
+          () => LogicValue.ofString('10').withSet(1, LogicValue.ofString('10')),
+          throwsException);
+      expect(() => LogicValue.ofString('10').replicate(0),
+          throwsA(isA<InvalidMultiplierException>()));
     });
   });
 
@@ -1646,6 +1786,9 @@ void main() {
       for (final lv in [lvBool, lvInt, lvBigInt, lvFilled]) {
         expect(lv.hashCode, equals(lvEnum.hashCode));
       }
+
+      expect(LogicValue.ofString('10xz').hashCode, isA<int>());
+      expect(LogicValue.ofString('10xz' * 25).hashCode, isA<int>());
     });
 
     test('zero-width', () {
@@ -1898,6 +2041,10 @@ void main() {
               includeInvalidBits: true,
               max: LogicValue.ofInt(10, 10)),
           throwsA(isA<InvalidRandomLogicValueException>()));
+      expect(
+          () => Random(5)
+              .nextLogicValue(width: 10, includeInvalidBits: true, max: 10),
+          throwsA(isA<InvalidRandomLogicValueException>()));
     });
 
     test(
@@ -2112,6 +2259,10 @@ void main() {
     });
 
     test('Exceptions', () {
+      expect(() => LogicValue.one.compareTo(1), throwsException);
+      expect(() => LogicValue.x.compareTo(LogicValue.zero),
+          throwsA(isA<InvalidValueOperationException>()));
+
       final a64 = LogicValue.ofBigInt(BigInt.parse('3'), 64);
       final a128 = LogicValue.ofBigInt(BigInt.parse('3'), 128);
       final b64 = LogicValue.ofBigInt(BigInt.zero, 64);
@@ -2218,6 +2369,10 @@ void main() {
       expect(lv.toRadixString(radix: 16), equals("12'h<10z1>d<1z00>"));
       expect(lv.toRadixString(radix: 16, includeWidth: false),
           equals('<10z1>d<1z00>'));
+      expect(LogicValue.ofRadixString("8'h<001z>f"),
+          equals(LogicValue.ofString('001z1111')));
+      expect(LogicValue.ofRadixString("12'h<10x1>d<1x00>"),
+          equals(LogicValue.ofString('10x111011x00')));
       for (final i in [2, 4, 8, 16]) {
         expect(
             LogicValue.ofRadixString(lv.toRadixString(radix: i)), equals(lv));

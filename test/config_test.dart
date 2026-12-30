@@ -31,6 +31,14 @@ class SimpleModule extends Module {
 }
 
 void main() {
+  test('oneSllBy guards against JavaScript precision loss', () {
+    if (kIsWeb) {
+      expect(() => oneSllBy(53), throwsA(isA<AssertionError>()));
+    } else {
+      expect(oneSllBy(53), 1 << 53);
+    }
+  });
+
   if (!kIsWeb) {
     test(
         'should return true if rohd version is similar'

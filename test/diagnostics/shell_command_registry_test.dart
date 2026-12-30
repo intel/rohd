@@ -210,4 +210,94 @@ commands:
       throwsFormatException,
     );
   });
+
+  test('validates malformed manifests, variables, and command arguments', () {
+    ShellCommandResult echo(ShellCommandInvocation invocation) =>
+        ShellCommandResult(
+          value: invocation.arguments.firstOrNull,
+          output: {'arguments': invocation.arguments},
+        );
+    final registry = ShellCommandRegistry(handlers: {'echo': echo})
+      ..loadManifestText('''
+{"commands":[
+  {"name":"echo","handler":"echo","help":"Echo text.","arguments":[{"name":"text","type":"String"}]},
+  {"name":"list","handler":"echo","help":"Echo a list.","arguments":[{"name":"values","type":"list<String>"}]},
+  {"name":"missing-parser","handler":"echo","help":"Use an unknown parser.","arguments":[{"name":"value","type":"Missing"}]}
+]}
+''')
+      ..setVariable('number', 1);
+
+    expect(registry.execute('help').output['commands'], isNotEmpty);
+    expect(registry.execute('echo "hello world"').value, 'hello world');
+    expect(registry.execute("echo 'hello world'").value, 'hello world');
+    for (final action in <void Function()>[
+      () => registry.setVariable('bad-name', null),
+      () => registry.registerHandler('', echo),
+      () => registry.registerArgumentParser(' ', (value) => value),
+      () => registry.execute(''),
+      () => registry.execute('unknown'),
+      () => registry.execute('echo'),
+      () => registry.execute('echo one two'),
+      () => registry.execute(r'echo $number'),
+      () => registry.execute(r'echo $missing'),
+      () => registry.execute(r'echo $bad-name'),
+      () => registry.execute('list 1'),
+      () => registry.execute('missing-parser value'),
+    ]) {
+      expect(action, throwsFormatException);
+    }
+
+    String manifest(String definition) => '{"commands":[$definition]}';
+    for (final source in <String>[
+      '[]',
+      '{}',
+      '{"commands":[[]]}',
+      manifest('"name":1,"handler":"echo","help":"x","arguments":[]'),
+      manifest('"name":"bad","handler":1,"help":"x","arguments":[]'),
+      manifest('"name":"bad","handler":"echo","help":1,"arguments":[]'),
+      manifest('"name":"bad","handler":"echo","help":"x"'),
+      manifest('"name":"bad","handler":"echo","help":"x", '
+          '"arguments":{}'),
+      manifest('"name":"bad name","handler":"echo","help":"x", '
+          '"arguments":[]'),
+      manifest('"name":"bad","handler":"unknown","help":"x", '
+          '"arguments":[]'),
+      manifest('"name":"bad","handler":"echo","help":"x", '
+          '"arguments":[[]]'),
+      manifest('"name":"bad","handler":"echo","help":"x", '
+          '"arguments":[{"name":1,"type":"String"}]'),
+      manifest('"name":"bad","handler":"echo","help":"x", '
+          '"arguments":[{"name":"arg","type":1}]'),
+      manifest('"name":"bad","handler":"echo","help":"x", '
+          '"arguments":[{"name":"bad name","type":"String"}]'),
+      manifest('"name":"bad","handler":"echo","help":"x", '
+          '"arguments":[{"name":"arg","type":" "}]'),
+      manifest('"name":"bad","handler":"echo","help":"x", '
+          '"arguments":[{"name":"arg","type":"String", '
+          '"required":"yes"}]'),
+      manifest('"name":"bad","handler":"echo","help":"x", '
+          '"arguments":[{"name":"arg","type":"String", '
+          '"required":true,"default":"x"}]'),
+      manifest('"name":"bad","handler":"echo","help":"x", '
+          '"arguments":[{"name":"arg","type":"String", '
+          '"required":false}]'),
+    ]) {
+      expect(() => registry.loadManifestText(source), throwsFormatException,
+          reason: source);
+    }
+
+    const invocation = ShellCommandInvocation(
+      [
+        <int>[1, 2],
+        <Object?>[1, 'two']
+      ],
+      {
+        'typed': <int>[1, 2],
+        'mixed': <Object?>[1, 'two'],
+      },
+    );
+    expect(invocation.argumentList<int>('typed'), [1, 2]);
+    expect(() => invocation.argument<String>('typed'), throwsStateError);
+    expect(() => invocation.argumentList<int>('mixed'), throwsStateError);
+  });
 }

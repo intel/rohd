@@ -96,6 +96,19 @@ void main() {
     }
   });
 
+  test('compare signed int-width polarity', () {
+    expect(
+        LogicValue.ofInt(-1, INT_BITS).compareTo(
+          LogicValue.ofInt(1, INT_BITS),
+        ),
+        1);
+    expect(
+        LogicValue.ofInt(1, INT_BITS).compareTo(
+          LogicValue.ofInt(-1, INT_BITS),
+        ),
+        -1);
+  });
+
   group('values test', () {
     for (var len = INT_BITS - 2; len <= INT_BITS + 4; len++) {
       final sslv = LogicValue.ofInt(4, len); // small Int hold Big

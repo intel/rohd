@@ -382,6 +382,17 @@ void main() {
     await Simulator.run();
   });
 
+  test('sequential validates trigger configuration', () {
+    expect(
+      () => Sequential.multi([], []),
+      throwsA(isA<IllegalConfigurationException>()),
+    );
+    expect(
+      () => Sequential.multi([Logic(width: 2)], []),
+      throwsA(isA<Exception>()),
+    );
+  });
+
   test('invalid trigger after valid trigger still causes x prop', () async {
     final c1 = Logic()..put(0);
     final c2 = Logic()..put(LogicValue.x);
