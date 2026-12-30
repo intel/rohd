@@ -17,8 +17,8 @@ import 'package:rohd/rohd.dart';
 import 'package:rohd/src/signals/signals.dart';
 import 'package:rohd/src/synthesizers/systemc/systemc_synthesis_result.dart';
 import 'package:rohd/src/utilities/executable.dart';
-import 'package:rohd/src/utilities/systemc_toolchain.dart';
 import 'package:rohd/src/utilities/result_store.dart';
+import 'package:rohd/src/utilities/systemc_toolchain.dart';
 import 'package:rohd/src/utilities/uniquifier.dart';
 import 'package:rohd/src/utilities/web.dart';
 import 'package:test/test.dart';
@@ -1183,14 +1183,19 @@ endmodule
     // The result depends on Icarus, these options and the source. Waves and
     // retained files are wanted for themselves, so those runs are always
     // made.
-    final icarus = _NativeResults.version('iverilog', const ['-V']);
+    final icarus = _NativeResults.version(iverilogExecutable, const ['-V']);
+    final simulator =
+        buildOnly ? '' : _NativeResults.version(vvpExecutable, const ['-V']);
     final reusable = icarus != null &&
+        simulator != null &&
         !dumpWaves &&
         !dontDeleteTmpFiles &&
         !_NativeResults.named(iverilogExtraArgs) &&
         !_NativeResults.reads(testbench);
     final identity = [
       icarus ?? '',
+      iverilogExecutable,
+      if (!buildOnly) ...[simulator ?? '', vvpExecutable],
       '-g2012',
       ...iverilogExtraArgs,
       'allowWarnings=$allowWarnings',
