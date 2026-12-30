@@ -11,7 +11,10 @@ import 'dart:math' show max, min;
 
 import 'package:meta/meta.dart';
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/modules/evaluated_directly.dart';
 import 'package:rohd/src/signals/signals.dart';
+import 'package:rohd/src/utilities/synchronous_propagator.dart';
+import 'package:rohd/src/utilities/web.dart';
 
 /// A [Module] which gives access to a subset range of signals of the input.
 ///
@@ -22,7 +25,7 @@ import 'package:rohd/src/signals/signals.dart';
 ///
 /// A non-net [subset] used as the receiver of a continuous assignment updates
 /// the matching range of the source bus.
-class BusSubset extends Module with InlineSystemVerilog {
+class BusSubset extends Module with InlineSystemVerilog, EvaluatedDirectly {
   /// Name for the input port of this module.
   late final String _originalName;
 
@@ -154,7 +157,7 @@ class BusSubset extends Module with InlineSystemVerilog {
   /// Performs setup steps for custom functional behavior.
   void _setup() {
     _execute(); // for initial values
-    original.glitch.listen((args) {
+    evaluateOnChange(original, (args) {
       // the subset is up to date unless one of its bits changed
       final span = _changedSpanOf(args);
       if (span != null &&
@@ -163,6 +166,21 @@ class BusSubset extends Module with InlineSystemVerilog {
         _execute();
       }
     });
+  }
+
+  @override
+  List<SynchronousSubscription<LogicValueChanged>>? directListeners(int count) {
+    final original = _isNet ? null : this.original.simulationWire;
+    final subset = this.subset.simulationWire;
+    if (original == null || subset == null) {
+      return null;
+    }
+
+    return [
+      for (var i = 0; i < count; i++)
+        _SubsetListener(original, subset, startIndex, endIndex, _lowIndex,
+            _highIndexExclusive)
+    ];
   }
 
   /// The most recent change event whose changed bits were computed.
@@ -266,7 +284,7 @@ class BusSubset extends Module with InlineSystemVerilog {
 /// This module supports nets, allowing concatenation to be bidirectionally
 /// driven. When [out] is used as the receiver of a continuous assignment, the
 /// corresponding portions of the source drive the original input signals.
-class Concat extends Module with InlineSystemVerilog {
+class Concat extends Module with InlineSystemVerilog, EvaluatedDirectly {
   final String _out = Naming.unpreferredName('concatd');
 
   /// A regular expression that will have matches if an expression is a single
@@ -347,7 +365,7 @@ class Concat extends Module with InlineSystemVerilog {
       var offset = 0;
       for (final concatInput in _concatInputs) {
         final inputOffset = offset;
-        concatInput.glitch.listen((args) {
+        evaluateOnChange(concatInput, (args) {
           // only this input's bits of the output change
           _value = _value.withSet(inputOffset, args.newValue);
           out.put(_value);
@@ -416,6 +434,24 @@ class Concat extends Module with InlineSystemVerilog {
       _concatInputs.map((e) => e.value),
     );
     out.put(_value);
+  }
+
+  @override
+  List<SynchronousSubscription<LogicValueChanged>>? directListeners(int count) {
+    final out = this.out.simulationWire;
+    if (out == null) {
+      return null;
+    }
+
+    // shared by the inputs in place of [_value], which is no longer updated
+    final concatenated = _Concatenated(_value, out);
+    final listeners = <SynchronousSubscription<LogicValueChanged>>[];
+    var offset = 0;
+    for (final concatInput in _concatInputs) {
+      listeners.add(_ConcatListener(concatenated, offset, concatInput.width));
+      offset += concatInput.width;
+    }
+    return listeners;
   }
 
   @override
@@ -645,5 +681,198 @@ ${inputLines.join('\n')}
     }
 
     return false;
+  }
+}
+
+/// The most recent concatenation of the inputs of a [Concat], for use in place
+/// of [Concat._value] once simulation refers only to wires.
+class _Concatenated {
+  /// The concatenation, unless [onBits].
+  LogicValue value;
+
+  /// The wire of [Concat.out].
+  final SimulationWire out;
+
+  /// Whether the concatenation is kept as [bits] and [invalidBits], which it
+  /// is if [out] holds its value as bits.
+  final bool onBits;
+
+  /// If [onBits], a bit set for each bit of the concatenation which is `1` or
+  /// `z`.
+  int bits;
+
+  /// If [onBits], a bit set for each bit of the concatenation which is `x` or
+  /// `z`.
+  int invalidBits;
+
+  /// The kernel which keeps the concatenation, at [kept], once it drives [out]
+  /// for any of the inputs, after which it is no longer kept here.
+  SimulationKernel? kernel;
+  int kept = -1;
+
+  /// Starts from [value].
+  _Concatenated(this.value, this.out)
+      : onBits = out.holdsBits,
+        bits = out.holdsBits ? value.smallValueBits : 0,
+        invalidBits = out.holdsBits ? value.smallInvalidBits : 0;
+}
+
+/// A listener to an input of a [Concat], which updates the bits of that input
+/// in the concatenation.
+final class _ConcatListener extends SynchronousSubscription<LogicValueChanged>
+    implements KernelGate {
+  final _Concatenated _concatenated;
+
+  /// The position of the input in the concatenation.
+  final int _offset;
+
+  /// The number of bits of the input.
+  final int _width;
+
+  /// The bits of the concatenation which are those of the input.
+  final int _inputMask;
+
+  _ConcatListener(this._concatenated, this._offset, this._width)
+      : _inputMask =
+            _concatenated.onBits ? LogicValue.smallMask(_width) << _offset : 0,
+        super.direct();
+
+  @override
+  void describeTo(KernelGates gates) {
+    final concatenated = _concatenated;
+    if (concatenated.kernel != null &&
+        !identical(concatenated.kernel, gates.kernel)) {
+      return;
+    }
+
+    final kept = concatenated.onBits
+        ? gates.concat(concatenated.out, _offset, _width,
+            concatenation: concatenated.kept,
+            bits: concatenated.bits,
+            invalidBits: concatenated.invalidBits)
+        : gates.concatWide(
+            concatenated.out, _offset, _width, concatenated.value,
+            concatenation: concatenated.kept);
+    if (kept >= 0) {
+      concatenated
+        ..kernel = gates.kernel
+        ..kept = kept;
+    }
+  }
+
+  @override
+  void notify(LogicValueChanged args) {
+    final concatenated = _concatenated;
+    if (concatenated.onBits) {
+      // only this input's bits of the output change
+      final int newBits;
+      final int newInvalidBits;
+      if (args is SmallValueChanged) {
+        newBits = args.newBits;
+        newInvalidBits = args.newInvalidBits;
+      } else {
+        final newValue = args.newValue;
+        newBits = newValue.smallValueBits;
+        newInvalidBits = newValue.smallInvalidBits;
+      }
+      final mask = _inputMask;
+      final kernel = concatenated.kernel;
+      if (kernel != null) {
+        // the kernel keeps it, for the inputs it drives the output for
+        final kept = concatenated.kept;
+        final bits =
+            (kernel.bitsOf(kept) & ~mask) | ((newBits << _offset) & mask);
+        final invalidBits = (kernel.invalidBitsOf(kept) & ~mask) |
+            ((newInvalidBits << _offset) & mask);
+        kernel.setSample(kept, bits, invalidBits);
+        concatenated.out.driveBits(bits, invalidBits);
+        return;
+      }
+
+      final bits = concatenated.bits =
+          (concatenated.bits & ~mask) | ((newBits << _offset) & mask);
+      final invalidBits = concatenated.invalidBits =
+          (concatenated.invalidBits & ~mask) |
+              ((newInvalidBits << _offset) & mask);
+      concatenated.out.driveBits(bits, invalidBits);
+      return;
+    }
+
+    final kernel = concatenated.kernel;
+    if (kernel != null) {
+      final value =
+          WideSignals.valueOf(kernel, concatenated.kept, concatenated.out.width)
+              .withSet(_offset, args.newValue);
+      WideSignals.setSample(kernel, concatenated.kept, value);
+      concatenated.out.drive(value);
+      return;
+    }
+
+    final value =
+        concatenated.value = concatenated.value.withSet(_offset, args.newValue);
+    concatenated.out.drive(value);
+  }
+}
+
+/// A listener to the original of a [BusSubset], which drives the subset when
+/// any of its bits change.
+final class _SubsetListener extends SynchronousSubscription<LogicValueChanged>
+    implements KernelGate {
+  final SimulationWire _original;
+  final SimulationWire _subset;
+  final int _start;
+  final int _end;
+  final int _low;
+  final int _high;
+
+  /// Whether the subset is taken from the bits of the original, which it is
+  /// when both hold their values as bits and the subset is not reversed.
+  final bool _onBits;
+
+  /// If [_onBits], the bits of the original in the subset, from [_low].
+  final int _mask;
+
+  _SubsetListener(this._original, this._subset, this._start, this._end,
+      this._low, this._high)
+      : _onBits = _original.holdsBits && _subset.holdsBits && _start <= _end,
+        _mask =
+            _high - _low <= INT_BITS ? LogicValue.smallMask(_high - _low) : 0,
+        super.direct();
+
+  @override
+  void describeTo(KernelGates gates) {
+    // also of an original held as words, unless the subset is reversed
+    if (_onBits || (!_original.holdsBits && _start <= _end)) {
+      gates.subset(_original, _subset, _low, _high - _low);
+    }
+  }
+
+  @override
+  void notify(LogicValueChanged args) {
+    if (_onBits && args is SmallValueChanged) {
+      // the subset is up to date unless one of its bits changed
+      final changed = (args.newBits ^ args.previousBits) |
+          (args.newInvalidBits ^ args.previousInvalidBits);
+      if ((changed >>> _low) & _mask == 0) {
+        return;
+      }
+      _subset.driveBits((_original.bits >>> _low) & _mask,
+          (_original.invalidBits >>> _low) & _mask);
+      return;
+    }
+
+    // the subset is up to date unless one of its bits changed
+    final span = BusSubset._changedSpanOf(args);
+    if (span == null || span.$1 >= _high || span.$2 < _low) {
+      return;
+    }
+
+    final value = _original.value;
+    if (_start == _end) {
+      _subset.drive(value.getIndexUnchecked(_start));
+    } else {
+      final range = value.getRangeUnchecked(_low, _high);
+      _subset.drive(_end < _start ? range.reversed : range);
+    }
   }
 }

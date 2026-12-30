@@ -327,6 +327,18 @@ abstract class Module {
   bool get hasBuilt => _hasBuilt;
   bool _hasBuilt = false;
 
+  /// Whether [build] has fixed the design of this [Module], so that nothing may
+  /// add ports to it or connect a driver to one of its signals.
+  ///
+  /// Unlike [hasBuilt], this cannot be overridden.
+  @internal
+  bool get isDesignLocked => _hasBuilt;
+
+  /// Whether [build] has fixed the design of any [Module].
+  @internal
+  static bool get isAnyDesignLocked => _isAnyDesignLocked;
+  static bool _isAnyDesignLocked = false;
+
   /// Builds the [Module] and all [subModules] within it.
   ///
   /// It is recommended not to override [build] nor put logic in [build]
@@ -336,7 +348,11 @@ abstract class Module {
   /// All logic within this [Module] *must* be defined *before* the call to
   /// `super.build()`.  When overriding this method, you should call
   /// `super.build()` as the last thing that you do, and you must always call
-  /// it.
+  /// it.  Once built, the design of this [Module] is fixed: adding a port to
+  /// it, or connecting a new driver to a signal within it, throws a
+  /// [ModuleAlreadyBuiltException].  Logic defined afterwards may still read
+  /// its signals, and may drive the signals outside of it which were passed to
+  /// it for its inputs.
   ///
   /// This method traverses connectivity inwards from this [Module]'s [inputs]
   /// and [outputs] to determine which [Module]s are contained within it.
@@ -355,6 +371,11 @@ abstract class Module {
     if (hasBuilt) {
       throw Exception(
           'This Module has already been built, and can only be built once.');
+    }
+
+    if (parent == null) {
+      // nothing is left to hold from a design which failed to build
+      SimulationKernel.forgetPending();
     }
 
     // construct the list of modules within this module
@@ -378,13 +399,24 @@ abstract class Module {
     _checkValidHierarchy(visited: {});
 
     _hasBuilt = true;
+    _isAnyDesignLocked = true;
+
+    bindSimulation();
 
     if (parent == null) {
       Combinational.deferWithin(this);
+      SimulationKernel.absorb(this);
     }
 
     ModuleServices.instance.rootModule = this;
   }
+
+  /// Called when this has been built, at which point the design is complete,
+  /// for anything which simulates this to hold what it needs directly rather
+  /// than reaching it through this module and its ports on every change.
+  @protected
+  @internal
+  void bindSimulation() {}
 
   /// Confirms that the post-[build] hierarchy is valid.
   ///
@@ -698,8 +730,12 @@ abstract class Module {
     signal.parentModule = this;
   }
 
-  /// Checks whether a port name is safe to add (e.g. no duplicates).
+  /// Checks whether a port can be added with this name (e.g. no duplicates).
   void _checkForSafePortName(String name) {
+    if (_hasBuilt) {
+      throw ModuleAlreadyBuiltException(this, 'adding port "$name"');
+    }
+
     Naming.validatedName(name, reserveName: true);
 
     if (outputs.containsKey(name) ||

@@ -10,18 +10,143 @@
 import 'package:meta/meta.dart';
 import 'package:rohd/rohd.dart';
 import 'package:rohd/src/modules/conditionals/always.dart';
+import 'package:rohd/src/modules/conditionals/execution_plan.dart';
 import 'package:rohd/src/modules/conditionals/ssa.dart';
+import 'package:rohd/src/signals/signals.dart'
+    show SimulationKernel, SimulationWire, WideSignals;
 
 /// A value of a [Conditional]'s driver input sampled by its block, such as a
 /// [Sequential]'s value from before a clock edge, used in place of the
 /// input's current value.
 @internal
 final class SampledDriverValue {
-  /// The sampled value.
-  LogicValue value;
+  /// The sampled value, if there is an object for it, which there is unless
+  /// [holdsBits].
+  LogicValue? _value;
+
+  /// The width of the value if it is held as bits, or -1.
+  int _width = -1;
+
+  /// Where [heldBy] holds the value, or a negative number if it is held here,
+  /// or by [WideSignals].
+  int _kernel = -1;
+
+  /// The kernel which holds the value, if one does.
+  SimulationKernel? get heldBy => _heldBy;
+  SimulationKernel? _heldBy;
+
+  int _bits = 0;
+  int _invalidBits = 0;
+
+  /// Where [WideSignals] holds the value, which is then of [_width] bits, more
+  /// than 64, or a negative number if it does not.
+  int _wide = -1;
+
+  /// Which change of the value held by [WideSignals] [_value] is of.
+  int _madeAt = -1;
+
+  /// If [holdsBits], a bit set for each bit of the value which is `1` or `z`.
+  int get bits => _kernel >= 0 ? _heldBy!.bitsOf(_kernel) : _bits;
+
+  /// If [holdsBits], a bit set for each bit of the value which is `x` or `z`.
+  int get invalidBits =>
+      _kernel >= 0 ? _heldBy!.invalidBitsOf(_kernel) : _invalidBits;
 
   /// Creates a sample holding [value].
-  SampledDriverValue(this.value);
+  SampledDriverValue(LogicValue value) : _value = value;
+
+  /// The sampled value.
+  LogicValue get value {
+    if (_wide >= 0) {
+      // the object last made is only the value if it has not changed since
+      final version = WideSignals.versionOf(_heldBy!, _wide);
+      final made = _value;
+      if (made != null && _madeAt == version) {
+        return made;
+      }
+      _madeAt = version;
+      return _value = WideSignals.valueOf(_heldBy!, _wide, _width);
+    }
+
+    if (_kernel < 0) {
+      return _value ??= LogicValue.ofSmallBits(_bits, _invalidBits, _width);
+    }
+
+    // the object last made is only the value if the bits are still the same
+    final bits = _heldBy!.bitsOf(_kernel);
+    final invalidBits = _heldBy!.invalidBitsOf(_kernel);
+    final made = _value;
+    return made != null &&
+            made.smallValueBits == bits &&
+            made.smallInvalidBits == invalidBits
+        ? made
+        : _value = LogicValue.ofSmallBits(bits, invalidBits, _width);
+  }
+
+  set value(LogicValue value) {
+    if (_kernel >= 0 || _wide >= 0) {
+      // a value of another width, as an unknown value is given, is filled out
+      // as it would be when driven onto a signal of this width
+      final ofWidth =
+          value.width == _width ? value : LogicValue.of(value, width: _width);
+      if (_wide >= 0) {
+        WideSignals.setSample(_heldBy!, _wide, ofWidth);
+      } else {
+        _heldBy!.setSample(
+            _kernel, ofWidth.smallValueBits, ofWidth.smallInvalidBits);
+      }
+      return;
+    }
+
+    _value = value;
+    _width = -1;
+  }
+
+  /// Whether the value is held as [bits] and [invalidBits].
+  bool get holdsBits => _width >= 0 && _wide < 0;
+
+  /// The value, if there is an object for it.
+  LogicValue? get valueIfMade => _kernel >= 0 || _wide >= 0 ? null : _value;
+
+  /// Where [SimulationKernel] holds the value, or a negative number if it is
+  /// held here, or by [WideSignals].
+  int get kernelSample => _kernel;
+
+  /// Where [WideSignals] holds the value, or a negative number if it does not.
+  int get wideSample => _wide;
+
+  /// Has the value, which is of [width] bits, held by [kernel] at [sample]
+  /// from now on.
+  void holdInKernel(SimulationKernel kernel, int sample, int width) {
+    _heldBy = kernel;
+    _kernel = sample;
+    _width = width;
+  }
+
+  /// Has the value, which is of [width] bits, more than 64, held by
+  /// [WideSignals] for [kernel] at [sample] from now on.
+  void holdWide(SimulationKernel kernel, int sample, int width) {
+    _heldBy = kernel;
+    _wide = sample;
+    _width = width;
+    _value = null;
+  }
+
+  /// Samples the current value of [wire].
+  void sample(SimulationWire wire) {
+    if (_wide >= 0) {
+      WideSignals.sampleFrom(_heldBy!, _wide, wire);
+    } else if (_kernel >= 0) {
+      _heldBy!.setSample(_kernel, wire.bits, wire.invalidBits);
+    } else if (wire.holdsBits) {
+      _bits = wire.bits;
+      _invalidBits = wire.invalidBits;
+      _width = wire.width;
+      _value = wire.valueIfMade;
+    } else {
+      value = wire.value;
+    }
+  }
 }
 
 /// Reads a [Conditional]'s driver: the [input] port it is connected through,
@@ -33,11 +158,32 @@ final class DriverValueReader {
 
   final SampledDriverValue? _sample;
 
+  /// The wire of [input], if it is read directly rather than through [input].
+  final SimulationWire? _wire;
+
   /// Creates a reader of [input], which reads [_sample] if there is one.
-  DriverValueReader(this.input, this._sample);
+  ///
+  /// If [direct], which requires the design to be complete, the value is read
+  /// from the wire of [input] without going through [input] each time.
+  DriverValueReader(this.input, this._sample, {bool direct = false})
+      : _wire = direct && _sample == null ? input.simulationWire : null;
+
+  /// The sample read, if there is one.
+  SampledDriverValue? get sample => _sample;
+
+  /// The wire read directly, if it is.
+  SimulationWire? get wire => _wire;
 
   /// The value of the driver to use for execution.
-  LogicValue get value => _sample?.value ?? input.value;
+  LogicValue get value {
+    final sample = _sample;
+    if (sample != null) {
+      return sample.value;
+    }
+
+    final wire = _wire;
+    return wire != null ? wire.value : input.value;
+  }
 }
 
 /// Represents an some logical assignments or actions that will only happen
@@ -169,8 +315,28 @@ abstract class Conditional {
   @internal
   DriverValueReader driverReader(Logic driver) {
     final input = driverInput(driver);
-    return DriverValueReader(input, _driverValueOverrideMap[input]);
+    return DriverValueReader(input, _driverValueOverrideMap[input],
+        direct: _isRegistered && _parentAlways.hasBuilt);
   }
+
+  /// Called when the block that this is in has been built, at which point the
+  /// design is complete, to hold what executing this needs directly rather
+  /// than reaching it through signals on every execution.
+  @internal
+  void bindSimulation() {
+    // readers made from now on read their wires directly
+    resetDriverReaders();
+    for (final conditional in conditionals) {
+      conditional.bindSimulation();
+    }
+  }
+
+  /// Adds what executing this does to [builder], once the block this is in
+  /// has been built.
+  ///
+  /// By default, the plan executes this as usual.
+  @internal
+  void compileInto(ExecutionPlanBuilder builder) => builder.execute(this);
 
   /// Gets the input port associated with [driver].
   @protected

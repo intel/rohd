@@ -22,40 +22,39 @@ import 'package:meta/meta.dart';
 @internal
 class EpochSet<E> extends SetBase<E> {
   /// Every element ever added, whether or not it is currently in the set.
-  final Map<E, _Entry<E>> _entries = HashMap<E, _Entry<E>>();
+  final Map<E, EpochSetEntry<E>> _entries = HashMap<E, EpochSetEntry<E>>();
 
   /// An entry is in the set only if its epoch matches this one.
   int _epoch = 1;
 
   int _length = 0;
 
-  @override
-  bool add(E value) {
-    final entry = _entries[value] ??= _Entry(value);
-    if (entry.epoch == _epoch) {
-      return false;
-    }
-    entry.epoch = _epoch;
-    _length++;
-    return true;
-  }
+  /// The entry for [value], which can add it to this set without looking it up
+  /// each time.
+  ///
+  /// This does not add [value] to the set.
+  EpochSetEntry<E> entryFor(E value) =>
+      _entries[value] ??= EpochSetEntry._(this, value);
 
   @override
-  bool contains(Object? element) => _entries[element]?.epoch == _epoch;
+  bool add(E value) => entryFor(value).add();
+
+  @override
+  bool contains(Object? element) => _entries[element]?._epoch == _epoch;
 
   @override
   E? lookup(Object? element) {
     final entry = _entries[element];
-    return entry?.epoch == _epoch ? entry!.element : null;
+    return entry?._epoch == _epoch ? entry!.element : null;
   }
 
   @override
   bool remove(Object? value) {
     final entry = _entries[value];
-    if (entry?.epoch != _epoch) {
+    if (entry?._epoch != _epoch) {
       return false;
     }
-    entry!.epoch = 0;
+    entry!._epoch = 0;
     _length--;
     return true;
   }
@@ -71,7 +70,7 @@ class EpochSet<E> extends SetBase<E> {
 
   @override
   Iterator<E> get iterator => _entries.values
-      .where((entry) => entry.epoch == _epoch)
+      .where((entry) => entry._epoch == _epoch)
       .map((entry) => entry.element)
       .iterator;
 
@@ -79,10 +78,28 @@ class EpochSet<E> extends SetBase<E> {
   Set<E> toSet() => HashSet<E>()..addAll(this);
 }
 
-class _Entry<E> {
+/// An element which is, or has been, in an [EpochSet].
+@internal
+class EpochSetEntry<E> {
+  /// The set which this is an entry of.
+  final EpochSet<E> set;
+
+  /// The element which this adds to [set].
   final E element;
 
-  int epoch = 0;
+  /// The epoch of [set] in which this was last added.
+  int _epoch = 0;
 
-  _Entry(this.element);
+  EpochSetEntry._(this.set, this.element);
+
+  /// Adds [element] to [set], returning whether it was not already in it.
+  bool add() {
+    final epoch = set._epoch;
+    if (_epoch == epoch) {
+      return false;
+    }
+    _epoch = epoch;
+    set._length++;
+    return true;
+  }
 }

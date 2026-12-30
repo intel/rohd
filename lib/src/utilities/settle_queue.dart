@@ -40,6 +40,9 @@ abstract final class SettleQueue {
   /// Defers evaluations until the matching [release].
   static void hold() => _holds++;
 
+  /// Whether the queue is being held, as it is while a change propagates.
+  static bool get isHeld => _holds != 0;
+
   /// Ends a [hold], running pending evaluations if it was the outermost one.
   static void release() {
     if (--_holds == 0 && _pending.isNotEmpty) {

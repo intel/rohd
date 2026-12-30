@@ -11,6 +11,7 @@ import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 import 'package:rohd/rohd.dart';
 import 'package:rohd/src/modules/conditionals/conditional.dart';
+import 'package:rohd/src/modules/conditionals/execution_plan.dart';
 import 'package:rohd/src/modules/conditionals/ssa.dart';
 import 'package:rohd/src/modules/operation_utils.dart';
 
@@ -277,6 +278,93 @@ class Case extends Conditional {
   List<DriverValueReader>? _itemReaders;
 
   @override
+  @internal
+  void compileInto(ExecutionPlanBuilder builder) {
+    if (runtimeType != Case && runtimeType != CaseZ) {
+      super.compileInto(builder);
+      return;
+    }
+
+    builder.guard(expression);
+    for (final item in items) {
+      builder.guard(item.value);
+    }
+
+    // a unique case executes every matching item before driving X
+    final isUnique = conditionalType == ConditionalType.unique;
+
+    // an item of a `CaseZ` which is a constant may have `z` as a wildcard
+    final isCaseZ = this is CaseZ;
+    final select = builder.select(this, driverReader(expression),
+        [for (final item in items) driverReader(item.value)],
+        comparesBits: !exactMatch,
+        matchesAnyWhereZ: [
+          for (final item in items)
+            isCaseZ && CaseZ._isConstantAlias(item.value)
+        ],
+        looksForAnother: isUnique);
+
+    final toEnd = <int>[];
+    for (var i = 0; i < items.length; i++) {
+      builder.whereIfSelected(select, i, builder.position);
+      for (final conditional in items[i].then) {
+        conditional.compileInto(builder);
+      }
+      if (isUnique) {
+        builder.jumpTo(builder.jump(), select);
+      } else {
+        toEnd.add(builder.jump());
+      }
+    }
+
+    builder.whereIfNoneSelected(select, builder.position);
+    final defaultItem = this.defaultItem;
+    if (defaultItem != null) {
+      for (final conditional in defaultItem) {
+        conditional.compileInto(builder);
+      }
+    } else if (isUnique || conditionalType == ConditionalType.priority) {
+      builder.driveX(this);
+    }
+    toEnd.add(builder.jump());
+
+    builder.whereIfUnselectable(select, builder.position);
+    builder.driveX(this);
+
+    final end = builder.position;
+    if (isUnique) {
+      builder.whereIfNoOther(select, end);
+    }
+    for (final jump in toEnd) {
+      builder.jumpTo(jump, end);
+    }
+  }
+
+  /// The index of the first of [items] from the one at [from] which matches
+  /// [expressionValue], as [execute] would find it, where the reader of
+  /// [expression] is at [first] in [readers], followed by those of [items].
+  ///
+  /// Returns -1 if none matches, or -2 if X should be driven instead.
+  @internal
+  int selectItem(List<DriverValueReader> readers, int first,
+      LogicValue expressionValue, int from) {
+    if (!exactMatch && !expressionValue.isValid) {
+      return -2;
+    }
+
+    for (var i = from; i < items.length; i++) {
+      final itemValue = readers[first + 1 + i].value;
+      if (!exactMatch && !isMatchableItemValue(items[i], itemValue)) {
+        return -2;
+      }
+      if (isMatch(itemValue, expressionValue)) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  @override
   @protected
   @internal
   void resetDriverReaders() {
@@ -289,8 +377,8 @@ class Case extends Conditional {
   void execute(Set<Logic>? drivenSignals, [void Function(Logic)? guard]) {
     if (guard != null) {
       guard(expression);
-      for (final item in items) {
-        guard(item.value);
+      for (var i = 0; i < items.length; i++) {
+        guard(items[i].value);
       }
     }
 
@@ -317,8 +405,9 @@ class Case extends Conditional {
 
       // match on the first matching item
       if (isMatch(itemValue, expressionValue)) {
-        for (final conditional in item.then) {
-          conditional.execute(drivenSignals, guard);
+        final then = item.then;
+        for (var j = 0; j < then.length; j++) {
+          then[j].execute(drivenSignals, guard);
         }
 
         if (foundMatch != null && conditionalType == ConditionalType.unique) {
@@ -335,9 +424,10 @@ class Case extends Conditional {
     }
 
     // no items matched
+    final defaultItem = this.defaultItem;
     if (foundMatch == null && defaultItem != null) {
-      for (final conditional in defaultItem!) {
-        conditional.execute(drivenSignals, guard);
+      for (var i = 0; i < defaultItem.length; i++) {
+        defaultItem[i].execute(drivenSignals, guard);
       }
     } else if (foundMatch == null &&
         (conditionalType == ConditionalType.unique ||

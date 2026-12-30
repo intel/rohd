@@ -22,6 +22,124 @@ class _Reconverge extends Module {
   }
 }
 
+class _Selected extends Module {
+  Logic get out => output('out');
+  Logic get other => output('other');
+
+  _Selected(Logic first, Logic second, Logic a, Logic b)
+      : super(name: 'selected') {
+    first = addInput('first', first);
+    second = addInput('second', second);
+    a = addInput('a', a, width: 8);
+    b = addInput('b', b, width: 8);
+    addOutput('out', width: 8);
+    addOutput('other', width: 8);
+    Combinational([
+      other < b,
+      If.block([
+        Iff(first, [out < a]),
+        ElseIf(second, [
+          ConditionalGroup([out < b]),
+        ]),
+        Else([out < 0]),
+      ]),
+    ]);
+  }
+}
+
+class _Cased extends Module {
+  Logic get out => output('out');
+  Logic get prioritized => output('prioritized');
+  Logic get partial => output('partial');
+
+  _Cased(Logic sel, Logic a) : super(name: 'cased') {
+    sel = addInput('sel', sel, width: 2);
+    a = addInput('a', a, width: 8);
+    addOutput('out', width: 8);
+    addOutput('prioritized', width: 8);
+    addOutput('partial', width: 8);
+    Combinational([
+      Case(sel, [
+        CaseItem(Const(0, width: 2), [out < a]),
+        CaseItem(Const(1, width: 2), [out < 1]),
+      ], defaultItem: [
+        out < 2
+      ]),
+      Case(
+          sel,
+          [
+            CaseItem(Const(0, width: 2), [prioritized < 5]),
+          ],
+          conditionalType: ConditionalType.priority),
+      CaseZ(sel, [
+        CaseItem(Const(LogicValue.ofString('1z')), [partial < 7]),
+      ], defaultItem: [
+        partial < 8
+      ]),
+    ]);
+  }
+}
+
+class _UniquelyCased extends Module {
+  Logic get out => output('out');
+  Logic get inner => output('inner');
+  Logic get other => output('other');
+
+  _UniquelyCased(Logic sel, Logic pattern) : super(name: 'uniquelycased') {
+    sel = addInput('sel', sel, width: 2);
+    pattern = addInput('pattern', pattern, width: 2);
+    addOutput('out', width: 8);
+    addOutput('inner', width: 8);
+    addOutput('other', width: 8);
+    Combinational([
+      inner < 0,
+      other < 9,
+      CaseZ(
+          sel,
+          [
+            CaseItem(Const(LogicValue.ofString('1z')), [
+              out < 1,
+              // looks for its own items while the outer one is part way
+              Case(
+                  sel,
+                  [
+                    CaseItem(Const(2, width: 2), [inner < 2]),
+                    CaseItem(Const(3, width: 2), [inner < 3]),
+                  ],
+                  conditionalType: ConditionalType.unique),
+            ]),
+            CaseItem(Const(1, width: 2), [out < 2]),
+            CaseItem(pattern, [out < 3]),
+          ],
+          conditionalType: ConditionalType.unique),
+      other < 4,
+    ]);
+  }
+}
+
+class _PartlyDriven extends Module {
+  Logic get whole => output('whole');
+  Logic get sometimes => output('sometimes');
+  Logic get cased => output('cased');
+
+  _PartlyDriven(Logic a, Logic sel) : super(name: 'partlydriven') {
+    a = addInput('a', a);
+    sel = addInput('sel', sel, width: 2);
+    addOutput('whole', width: 8);
+    addOutput('sometimes', width: 8);
+    addOutput('cased', width: 8);
+    Combinational([
+      If(a, then: [whole < 1, sometimes < 2], orElse: [whole < 3]),
+    ]);
+    Combinational([
+      Case(sel, [
+        CaseItem(Const(0, width: 2), [cased < 4]),
+        CaseItem(Const(1, width: 2), [cased < 5]),
+      ]),
+    ]);
+  }
+}
+
 class _Flopped extends Module {
   Logic get sum => output('sum');
 
@@ -190,5 +308,127 @@ void main() {
 
     b.put(5);
     expect(dut.sum.value.toInt(), 10);
+  });
+
+  test('built block selects a branch, and drives x for an unknown condition',
+      () async {
+    final first = Logic()..put(0);
+    final second = Logic()..put(0);
+    final a = Logic(width: 8)..put(3);
+    final b = Logic(width: 8)..put(7);
+    final dut = _Selected(first, second, a, b);
+    await dut.build();
+
+    expect(dut.out.value.toInt(), 0);
+    second.put(1);
+    expect(dut.out.value.toInt(), 7);
+    first.put(1);
+    expect(dut.out.value.toInt(), 3);
+
+    first.put(LogicValue.x);
+    expect(dut.out.value, LogicValue.filled(8, LogicValue.x));
+    expect(dut.other.value.toInt(), 7);
+
+    first.put(0);
+    second.put(LogicValue.z);
+    expect(dut.out.value, LogicValue.filled(8, LogicValue.x));
+
+    second.put(0);
+    expect(dut.out.value.toInt(), 0);
+  });
+
+  test('built block selects case items, and drives x when it should', () async {
+    final sel = Logic(width: 2)..put(0);
+    final a = Logic(width: 8)..put(9);
+    final dut = _Cased(sel, a);
+    await dut.build();
+
+    expect(dut.out.value.toInt(), 9);
+    expect(dut.prioritized.value.toInt(), 5);
+    expect(dut.partial.value.toInt(), 8);
+
+    sel.put(1);
+    expect(dut.out.value.toInt(), 1);
+    expect(dut.prioritized.value, LogicValue.filled(8, LogicValue.x));
+
+    sel.put(2);
+    expect(dut.out.value.toInt(), 2);
+    expect(dut.partial.value.toInt(), 7);
+
+    sel.put(3);
+    expect(dut.partial.value.toInt(), 7);
+
+    sel.put(LogicValue.x);
+    expect(dut.out.value, LogicValue.filled(8, LogicValue.x));
+    expect(dut.prioritized.value, LogicValue.filled(8, LogicValue.x));
+
+    sel.put(0);
+    a.put(4);
+    expect(dut.out.value.toInt(), 4);
+  });
+
+  test('built block drives x where a way through it drives nothing', () async {
+    final a = Logic()..put(1);
+    final sel = Logic(width: 2)..put(0);
+    final dut = _PartlyDriven(a, sel);
+    await dut.build();
+    final x = LogicValue.filled(8, LogicValue.x);
+
+    expect(dut.whole.value.toInt(), 1);
+    expect(dut.sometimes.value.toInt(), 2);
+    expect(dut.cased.value.toInt(), 4);
+
+    a.put(0);
+    expect(dut.whole.value.toInt(), 3);
+    expect(dut.sometimes.value, x);
+
+    sel.put(2);
+    expect(dut.cased.value, x);
+
+    a.put(1);
+    sel.put(1);
+    expect(dut.sometimes.value.toInt(), 2);
+    expect(dut.cased.value.toInt(), 5);
+  });
+
+  test('built block looks for a second item of a unique case', () async {
+    final sel = Logic(width: 2)..put(2);
+    final pattern = Logic(width: 2)..put(0);
+    final dut = _UniquelyCased(sel, pattern);
+    await dut.build();
+    final x = LogicValue.filled(8, LogicValue.x);
+
+    // one item matches, and one of those of the case within it
+    expect(dut.out.value.toInt(), 1);
+    expect(dut.inner.value.toInt(), 2);
+    expect(dut.other.value.toInt(), 4);
+
+    sel.put(3);
+    expect(dut.out.value.toInt(), 1);
+    expect(dut.inner.value.toInt(), 3);
+
+    sel.put(1);
+    expect(dut.out.value.toInt(), 2);
+    expect(dut.inner.value.toInt(), 0);
+
+    // a second item matches, so everything the case drives is unknown
+    pattern.put(1);
+    expect(dut.out.value, x);
+    expect(dut.inner.value, x);
+    expect(dut.other.value.toInt(), 4);
+
+    // nothing can be told from an item which is unknown, even after a match
+    pattern.put(LogicValue.x);
+    expect(dut.out.value, x);
+
+    // none matches, and there is no default
+    pattern.put(3);
+    sel.put(0);
+    expect(dut.out.value, x);
+    expect(dut.inner.value, x);
+
+    pattern.put(0);
+    expect(dut.out.value.toInt(), 3);
+    expect(dut.inner.value.toInt(), 0);
   });
 }

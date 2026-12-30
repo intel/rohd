@@ -21,7 +21,19 @@ export 'src/module.dart';
 export 'src/modules/modules.dart';
 export 'src/selection.dart';
 export 'src/signals/signals.dart'
-    hide BaseLogicArray, LogicDef, sameDeclaredPayloadShape;
+    hide
+        BaseLogicArray,
+        KernelEdgeAction,
+        KernelGate,
+        KernelGates,
+        KernelTrigger,
+        LogicDef,
+        SimulationKernel,
+        SimulationWire,
+        SmallValueChanged,
+        WideSignals,
+        WideValueChanged,
+        sameDeclaredPayloadShape;
 export 'src/simulator.dart';
 export 'src/synthesizers/synthesizers.dart';
 export 'src/synthesizers/systemverilog/system_verilog_service.dart';

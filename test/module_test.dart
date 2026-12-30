@@ -7,6 +7,8 @@
 // 2023 September 11
 // Author: Max Korbel <max.korbel@intel.com>
 
+import 'dart:async';
+
 import 'package:collection/collection.dart';
 import 'package:rohd/rohd.dart';
 import 'package:rohd/src/utilities/sv_cleaner.dart';
@@ -339,6 +341,29 @@ class MissingInputRegistrationTopModule extends Module {
     a = addInput('a', a);
     final b = MissingInputRegistrationModule(a).b;
     addOutput('b') <= b;
+  }
+}
+
+class LateDrivenModule extends Module {
+  Logic get b => output('b');
+
+  /// A signal within this module which nothing drives.
+  final Logic undriven = Logic(name: 'undriven');
+
+  LateDrivenModule(Logic a) : super(name: 'late_driven') {
+    a = addInput('a', a);
+    addOutput('b') <= a & undriven;
+  }
+}
+
+/// A flop of its input.
+class LateFlopModule extends Module {
+  Logic get q => output('q');
+
+  LateFlopModule(Logic clk, Logic a) : super(name: 'late_flop') {
+    clk = addInput('clk', clk);
+    a = addInput('a', a);
+    addOutput('q') <= flop(clk, a);
   }
 }
 
@@ -785,5 +810,134 @@ void main() {
     expect(mod.toString(), contains('(i)'));
     expect(mod.toString(), contains('=> (o)'));
     expect(mod.toString(), contains('; (io)'));
+  });
+
+  group('design is fixed by build', () {
+    test('a signal in a built module cannot be driven', () async {
+      final mod = LateDrivenModule(Logic());
+      await mod.build();
+
+      expect(() => mod.undriven <= Const(1),
+          throwsA(isA<ModuleAlreadyBuiltException>()));
+    });
+
+    test('the source of an input of a built module can be driven', () async {
+      final a = Logic();
+      final mod = LateDrivenModule(a);
+      await mod.build();
+      mod.undriven.put(1);
+
+      final driver = Logic()..put(1);
+      a <= driver;
+      expect(a.srcConnection, driver);
+      expect(mod.b.value, LogicValue.one);
+
+      driver.put(0);
+      expect(mod.b.value, LogicValue.zero);
+      driver.put(1);
+      expect(mod.b.value, LogicValue.one);
+    });
+
+    test('what drove the source of an input before build can be driven',
+        () async {
+      final before = Logic();
+      final a = Logic()..gets(before);
+      final mod = LateDrivenModule(a);
+      await mod.build();
+      mod.undriven.put(1);
+
+      final driver = Logic()..put(1);
+      before <= driver;
+      expect(mod.b.value, LogicValue.one);
+
+      driver.put(0);
+      expect(mod.b.value, LogicValue.zero);
+    });
+
+    test('what drives the source of an input can be driven in turn', () async {
+      final a = Logic();
+      final mod = LateDrivenModule(a);
+      await mod.build();
+      mod.undriven.put(1);
+
+      final between = Logic();
+      final driver = Logic()..put(0);
+      a <= between;
+      between <= driver;
+      expect(mod.b.value, LogicValue.zero);
+
+      driver.put(1);
+      expect(mod.b.value, LogicValue.one);
+    });
+
+    test('the source of an input can be driven by another built module',
+        () async {
+      final a = Logic();
+      final mod = LateDrivenModule(a);
+      await mod.build();
+      mod.undriven.put(1);
+
+      final otherA = Logic()..put(1);
+      final other = LateDrivenModule(otherA);
+      await other.build();
+      other.undriven.put(1);
+
+      a <= other.b;
+      expect(mod.b.value, LogicValue.one);
+
+      otherA.put(0);
+      expect(mod.b.value, LogicValue.zero);
+    });
+
+    test('the source of an input can be driven by a flop defined afterwards',
+        () async {
+      final clk = SimpleClockGenerator(10).clk;
+      final a = Logic();
+      final mod = LateFlopModule(clk, a);
+      await mod.build();
+
+      final d = Logic()..put(0);
+      a <= flop(clk, d);
+
+      unawaited(Simulator.run());
+      await clk.nextNegedge;
+      d.inject(1);
+      await clk.nextPosedge;
+      await clk.nextNegedge;
+      d.inject(0);
+      expect(mod.q.value, LogicValue.zero);
+      await clk.nextNegedge;
+      expect(mod.q.value, LogicValue.one);
+      await clk.nextNegedge;
+      expect(mod.q.value, LogicValue.zero);
+
+      await Simulator.endSimulation();
+      await Simulator.reset();
+    });
+
+    test('a port cannot be added to a built module', () async {
+      final mod = FlexibleModule()..addInput('a', Logic());
+      await mod.build();
+
+      expect(() => mod.addInput('b', Logic()),
+          throwsA(isA<ModuleAlreadyBuiltException>()));
+      expect(() => mod.addOutput('c'),
+          throwsA(isA<ModuleAlreadyBuiltException>()));
+    });
+
+    test('new logic can read a built module', () async {
+      final a = Logic();
+      final mod = LateDrivenModule(a);
+      await mod.build();
+
+      final observed = ~mod.b;
+
+      a.put(1);
+      mod.undriven.put(1);
+      expect(observed.value, LogicValue.zero);
+
+      a.put(0);
+      expect(observed.value, LogicValue.one);
+    });
   });
 }

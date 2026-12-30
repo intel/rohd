@@ -50,6 +50,62 @@ abstract class LogicValue implements Comparable<LogicValue> {
   // ignore: avoid_returning_this - ordinary values are already packed.
   LogicValue get packed => this;
 
+  /// For a value of at most [INT_BITS] bits, a bit set for each bit which is
+  /// `1` or `z`.
+  ///
+  /// With [smallInvalidBits], this is the whole of such a value, which is how
+  /// a signal holds it while simulating, rather than as an object.
+  @internal
+  int get smallValueBits => packed.smallValueBits;
+
+  /// For a value of at most [INT_BITS] bits, a bit set for each bit which is
+  /// `x` or `z`.
+  @internal
+  int get smallInvalidBits => packed.smallInvalidBits;
+
+  /// The value of [width] bits, at most [INT_BITS], given by [valueBits] and
+  /// [invalidBits] as for [smallValueBits] and [smallInvalidBits].
+  @internal
+  static LogicValue ofSmallBits(int valueBits, int invalidBits, int width) =>
+      _smallLogicValueOrFilled(valueBits, invalidBits, width);
+
+  /// The bits which are within a value of [width] bits, at most [INT_BITS].
+  @internal
+  static int smallMask(int width) => _SmallLogicValue._maskOfWidth(width);
+
+  /// Writes this value, of more than 64 bits, as 64-bit words, the lowest
+  /// first: into [words] from [valueAt], a bit set for each bit which is `1`
+  /// or `z`, and from [invalidAt], one for each bit which is `x` or `z`.
+  ///
+  /// This is how a simulation kernel holds such a value, rather than as an
+  /// object, where lists of 64-bit words exist.
+  @internal
+  void wideBitsInto(Int64List words, int valueAt, int invalidAt) =>
+      packed.wideBitsInto(words, valueAt, invalidAt);
+
+  /// The value of [width] bits, more than 64, given by words of [words] from
+  /// [valueAt] and from [invalidAt], as for [wideBitsInto].
+  @internal
+  static LogicValue ofWideBits(
+      Int64List words, int valueAt, int invalidAt, int width) {
+    final count = (width + 63) >> 6;
+    var value = BigInt.zero;
+    var invalid = BigInt.zero;
+    for (var i = count - 1; i >= 0; i--) {
+      final valueWord = words[valueAt + i];
+      final invalidWord = words[invalidAt + i];
+      value <<= 64;
+      if (valueWord != 0) {
+        value |= BigInt.from(valueWord).toUnsigned(64);
+      }
+      invalid <<= 64;
+      if (invalidWord != 0) {
+        invalid |= BigInt.from(invalidWord).toUnsigned(64);
+      }
+    }
+    return _bigLogicValueOrFilled(value, invalid, width);
+  }
+
   /// Converts `bool` [value] to a valid [LogicValue] with 1 bits either
   /// one or zero.
   // ignore: avoid_positional_boolean_parameters - Value to convert, not a flag.
@@ -113,9 +169,7 @@ abstract class LogicValue implements Comparable<LogicValue> {
   ///
   /// [width] must be greater than or equal to 0.  [fill] must be 1 bit.
   static LogicValue filled(int width, LogicValue fill) =>
-      (width == 1 && fill.width == 1 && fill is _FilledLogicValue)
-          ? fill
-          : _FilledLogicValue(fill._enum, width);
+      _FilledLogicValue._of(fill._enum, width);
 
   /// Gets the [_LogicValueEnum] for single-bit [LogicValue]s.
   _LogicValueEnum get _enum {
@@ -416,7 +470,7 @@ abstract class LogicValue implements Comparable<LogicValue> {
         other is _FilledLogicValue &&
         other[0] == this[0]) {
       // can keep it filled
-      return _FilledLogicValue(other._value, newWidth);
+      return _FilledLogicValue._of(other._value, newWidth);
     } else if (newWidth > INT_BITS) {
       // BigInt's only
       return _BigLogicValue(
@@ -1646,6 +1700,14 @@ abstract class LogicValue implements Comparable<LogicValue> {
   /// As in SystemVerilog, if any pair of bits that are both known differ,
   /// the operands are known to be unequal even when other bits are invalid.
   LogicValue _doEquality(dynamic other, {required bool equal}) {
+    // valid values of the same width are equal exactly when their bits are
+    if (other is LogicValue &&
+        other.width == width &&
+        isValid &&
+        other.isValid) {
+      return LogicValue.ofBool((this == other) == equal);
+    }
+
     final result = _doCompare(other, (a, b) => equal ? a == b : a != b);
     if (result.isValid ||
         !(other is LogicValue || other is int || other is BigInt)) {

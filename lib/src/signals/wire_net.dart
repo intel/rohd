@@ -219,22 +219,6 @@ class _WireNetBlasted extends _Wire implements _WireNet {
   @override
   bool get _valueIsDerived => true;
 
-  // Blasted nets delegate storage to per-bit wires, so this aggregate value
-  // storage hook is only a private guard against accidental direct use.
-  // coverage:ignore-start
-  @override
-  LogicValue get _currentValue => throw UnsupportedError('Unnecessary');
-  // coverage:ignore-end
-
-  // Blasted nets delegate storage to per-bit wires, so this aggregate value
-  // storage hook is only a private guard against accidental direct use.
-  // coverage:ignore-start
-  @override
-  set _currentValue(LogicValue newValue) =>
-      // this is delegated away via calling `value` getter
-      throw UnsupportedError('Unnecessary');
-  // coverage:ignore-end
-
   @override
   void _updateValue(LogicValue newValue, {required String signalName}) {
     for (var i = 0; i < width; i++) {

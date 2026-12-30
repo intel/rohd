@@ -9,6 +9,7 @@
 
 import 'package:meta/meta.dart';
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/modules/conditionals/execution_plan.dart';
 
 /// Represents a group of [Conditional]s to be executed.
 class ConditionalGroup extends Conditional {
@@ -18,6 +19,20 @@ class ConditionalGroup extends Conditional {
   /// Creates a group of [conditionals] to be executed in order and bundles
   /// them into a single [Conditional].
   ConditionalGroup(this.conditionals);
+
+  @override
+  @internal
+  void compileInto(ExecutionPlanBuilder builder) {
+    if (runtimeType != ConditionalGroup &&
+        runtimeType != StructureConditionalGroup) {
+      super.compileInto(builder);
+      return;
+    }
+
+    for (final conditional in conditionals) {
+      conditional.compileInto(builder);
+    }
+  }
 
   @override
   Map<Logic, Logic> processSsa(Map<Logic, Logic> currentMappings,
@@ -45,8 +60,9 @@ class ConditionalGroup extends Conditional {
   @override
   @protected
   void execute(Set<Logic>? drivenSignals, void Function(Logic toGuard)? guard) {
-    for (final conditional in conditionals) {
-      conditional.execute(drivenSignals, guard);
+    final toExecute = conditionals;
+    for (var i = 0; i < toExecute.length; i++) {
+      toExecute[i].execute(drivenSignals, guard);
     }
   }
 

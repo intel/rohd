@@ -11,6 +11,7 @@ import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 import 'package:rohd/rohd.dart';
 import 'package:rohd/src/modules/conditionals/conditional.dart';
+import 'package:rohd/src/modules/conditionals/execution_plan.dart';
 import 'package:rohd/src/modules/conditionals/ssa.dart';
 
 /// A conditional block to execute only if [condition] is satisfied.
@@ -106,8 +107,8 @@ class If extends Conditional {
   @protected
   void execute(Set<Logic>? drivenSignals, [void Function(Logic)? guard]) {
     if (guard != null) {
-      for (final iff in iffs) {
-        guard(iff.condition);
+      for (var i = 0; i < iffs.length; i++) {
+        guard(iffs[i].condition);
       }
     }
 
@@ -118,8 +119,9 @@ class If extends Conditional {
       final iff = iffs[i];
       final conditionValue = conditionReaders[i].value;
       if (conditionValue == LogicValue.one) {
-        for (final conditional in iff.then) {
-          conditional.execute(drivenSignals, guard);
+        final then = iff.then;
+        for (var j = 0; j < then.length; j++) {
+          then[j].execute(drivenSignals, guard);
         }
         break;
       } else if (conditionValue != LogicValue.zero) {
@@ -133,6 +135,45 @@ class If extends Conditional {
 
   /// Cached readers of the condition of each of [iffs] to save on lookups.
   List<DriverValueReader>? _conditionReaders;
+
+  @override
+  @internal
+  void compileInto(ExecutionPlanBuilder builder) {
+    if (runtimeType != If) {
+      super.compileInto(builder);
+      return;
+    }
+
+    for (final iff in iffs) {
+      builder.guard(iff.condition);
+    }
+
+    // each condition which is 0 goes on to the next, and one which is neither
+    // 0 nor 1 drives X, after the last
+    final toEnd = <int>[];
+    final branches = <int>[];
+    for (final iff in iffs) {
+      final branch = builder.branch(driverReader(iff.condition));
+      branches.add(branch);
+      for (final conditional in iff.then) {
+        conditional.compileInto(builder);
+      }
+      toEnd.add(builder.jump());
+      builder.whereIfZero(branch, builder.position);
+    }
+    toEnd.add(builder.jump());
+
+    final driveXAt = builder.position;
+    for (final branch in branches) {
+      builder.whereIfInvalid(branch, driveXAt);
+    }
+    builder.driveX(this);
+
+    final end = builder.position;
+    for (final jump in toEnd) {
+      builder.jumpTo(jump, end);
+    }
+  }
 
   @override
   @protected
