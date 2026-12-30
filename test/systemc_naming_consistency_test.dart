@@ -459,8 +459,9 @@ void main() {
         }
 
         // Verify at least two of the recorded lines are assignment LHS
-        // (i.e. line text matches `<spaces>y<spaces>=<non `=`>`).
-        final assignLhsRe = RegExp(r'^\s*y\s*=(?!=)');
+        // (i.e. line text matches `<spaces>y<spaces>=<non `=`>`), where a
+        // levelized method assigns `y`'s local value.
+        final assignLhsRe = RegExp(r'^\s*(rohd_value_)?y\s*=(?!=)');
         final assignmentLines = yPositions.where((p) {
           final line = int.parse(p.split(':')[0]) - 1;
           return assignLhsRe.hasMatch(lines[line]);

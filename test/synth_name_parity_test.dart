@@ -746,7 +746,7 @@ void main() {
       expect(atPosition(sv.output, svPosition), startsWith('values[0]'));
       expect(
         atPosition(sc.output, scPosition),
-        startsWith('sc_uint<8>(values.read().range(7, 0))'),
+        startsWith('sc_uint<8>(rohd_value_values.range(7, 0))'),
       );
       final keywordPosition =
           sc.singleFileScLineMaps[module.definitionName]!['namespace']!.first;
