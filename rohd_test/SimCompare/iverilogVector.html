@@ -58,6 +58,7 @@
 <span class="name ">iverilogVector</span>(<wbr><ol class="parameter-list"> <li><span class="parameter" id="iverilogVector-param-module"><span class="type-annotation"><a href="../../rohd/Module-class.html">Module</a></span> <span class="parameter-name">module</span>, </span></li>
 <li><span class="parameter" id="iverilogVector-param-vectors"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/List-class.html">List</a><span class="signature">&lt;<wbr><span class="type-parameter"><a href="../../rohd_test/Vector-class.html">Vector</a></span>&gt;</span></span> <span class="parameter-name">vectors</span>, {</span></li>
 <li><span class="parameter" id="iverilogVector-param-moduleName"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a>?</span> <span class="parameter-name">moduleName</span>, </span></li>
+<li><span class="parameter" id="iverilogVector-param-verilogSource"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a>?</span> <span class="parameter-name">verilogSource</span>, </span></li>
 <li><span class="parameter" id="iverilogVector-param-dontDeleteTmpFiles"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/bool-class.html">bool</a></span> <span class="parameter-name">dontDeleteTmpFiles</span> = <span class="default-value">false</span>, </span></li>
 <li><span class="parameter" id="iverilogVector-param-dumpWaves"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/bool-class.html">bool</a></span> <span class="parameter-name">dumpWaves</span> = <span class="default-value">false</span>, </span></li>
 <li><span class="parameter" id="iverilogVector-param-iverilogExtraArgs"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/List-class.html">List</a><span class="signature">&lt;<wbr><span class="type-parameter"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a></span>&gt;</span></span> <span class="parameter-name">iverilogExtraArgs</span> = <span class="default-value">const []</span>, </span></li>
@@ -84,7 +85,9 @@ an installed but incompatible simulator. Icarus is required when
 <code>ROHD_REQUIRE_IVERILOG=1</code> or <code>CI=true</code>, unless <code>requireTool</code> overrides
 that policy. Required tools cannot be skipped.
 Unless <code>synthesizerConfiguration</code> is provided, unsupported Icarus enum
-operations fall back to packed SystemVerilog.</p>
+operations fall back to packed SystemVerilog.
+Pass <code>verilogSource</code> to test an existing RTL implementation instead of
+generating SystemVerilog from <code>module</code>. The module still defines ports.</p>
 </section>
 
 
@@ -95,6 +98,7 @@ operations fall back to packed SystemVerilog.</p>
   Module module,
   List&lt;Vector&gt; vectors, {
   String? moduleName,
+  String? verilogSource,
   bool dontDeleteTmpFiles = false,
   bool dumpWaves = false,
   List&lt;String&gt; iverilogExtraArgs = const [],
@@ -128,11 +132,12 @@ operations fall back to packed SystemVerilog.</p>
     instance: moduleInstance,
     :stimulus,
   ) = _vectorTestbenchContents(module, vectors, moduleName: moduleName);
-  final generatedVerilog = module.dumpSystemVerilog(
-    configuration: synthesizerConfiguration ??
-        SystemVerilogSynthesizerConfiguration(
-            generateEnums: _supportsIcarusEnums(iverilogExecutable)),
-  );
+  final generatedVerilog = verilogSource ??
+      module.dumpSystemVerilog(
+        configuration: synthesizerConfiguration ??
+            SystemVerilogSynthesizerConfiguration(
+                generateEnums: _supportsIcarusEnums(iverilogExecutable)),
+      );
 
   &#47;&#47; so that when they run in parallel, they dont step on each other
   final uniqueId =
