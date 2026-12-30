@@ -202,7 +202,11 @@ void main() {
       );
 
       expect(terminalReport, contains('Signal Source Trace Report'));
-      expect(terminalReport, contains('source_tracer_test.dart'));
+      expect(terminalReport, contains('outer.inner'));
+      expect(
+        terminalReport,
+        matches(r'source_tracer\.dart:\d+:\d+'),
+      );
       expect(editorReport, contains('file://'));
       expect(html, contains('<!DOCTYPE html>'));
       expect(html, contains('vscode://file'));
