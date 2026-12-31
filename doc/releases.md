@@ -96,7 +96,9 @@ the old extension before the debugger to avoid duplicate tabs.
    ```
 
    This helper only runs `pub publish --dry-run`, reports failures and warnings,
-   and can update dependency caches or lockfiles. It temporarily adjusts the
+   and can update dependency caches or lockfiles. For ROHD it uses Flutter when
+   available, so Flutter workspace members can be resolved; otherwise it uses
+   Dart. It temporarily adjusts the
    root ignore rule for nested packages, as described below. Verify that:
 
    - ROHD includes its library and excludes `packages/`, the private app, the

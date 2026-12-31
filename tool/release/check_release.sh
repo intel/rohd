@@ -13,6 +13,7 @@
 # rohd_devtools_widgets, rohd_source_navigator, and rohd_live_debugger. Each selected package
 # uses its existing pubspec.yaml version; manifests and changelogs are not edited.
 # Dart is required for Dart packages; Flutter is required for widgets.
+# ROHD uses Flutter when available so Flutter workspace members can resolve.
 #
 # Examples:
 #   tool/release/check_release.sh
@@ -75,6 +76,9 @@ for package in "$@"; do
     rohd)
       directory="$REPO_ROOT"
       sdk=dart
+      if command -v flutter >/dev/null; then
+        sdk=flutter
+      fi
       ;;
     rohd_hierarchy|rohd_waveform|rohd_source_navigator|rohd_live_debugger)
       directory="$REPO_ROOT/packages/$package"
