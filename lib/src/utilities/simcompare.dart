@@ -784,12 +784,15 @@ endmodule
     // options and the source. Waves and retained files are wanted for
     // themselves, so those runs are always made.
     final environment = Platform.environment;
-    final reusable = !dumpWaves &&
+    final verilator = '${version.stdout}'.trim();
+    final reusable = verilator.isNotEmpty &&
+        !dumpWaves &&
         !dontDeleteTmpFiles &&
         !_NativeResults.named(verilatorExtraArgs) &&
         !_NativeResults.reads(verilog);
     final identity = [
-      '${version.stdout}'.trim(),
+      verilator,
+      verilatorExecutable,
       if (!buildOnly)
         _NativeResults.version(environment['CXX'] ?? 'c++', ['--version']) ??
             '',
