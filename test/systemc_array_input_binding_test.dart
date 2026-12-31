@@ -297,7 +297,12 @@ void main() {
     expect(systemC, contains('high.y(values_1_);'));
     expect(
       systemC,
-      contains('values = (values_1_.read(), values_0_.read());'),
+      allOf(
+        matches(RegExp(
+            r'rohd_value_values = \((rohd_value_)?values_1_(\.read\(\))?, '
+            r'(rohd_value_)?values_0_(\.read\(\))?\);')),
+        contains('values = rohd_value_values;'),
+      ),
     );
 
     SimCompare.checkSystemCVector(dut, [
@@ -318,7 +323,12 @@ void main() {
     expect(systemC, contains('consumer.values(values);'));
     expect(
       systemC,
-      contains('values = (values_1_.read(), values_0_.read());'),
+      allOf(
+        matches(RegExp(
+            r'rohd_value_values = \((rohd_value_)?values_1_(\.read\(\))?, '
+            r'(rohd_value_)?values_0_(\.read\(\))?\);')),
+        contains('values = rohd_value_values;'),
+      ),
     );
 
     SimCompare.checkSystemCVector(dut, [
@@ -339,7 +349,12 @@ void main() {
     expect(systemC, contains('source.values(values);'));
     expect(
       systemC,
-      contains('values = (values_1_.read(), values_0_.read());'),
+      allOf(
+        matches(RegExp(
+            r'rohd_value_values = \((rohd_value_)?values_1_(\.read\(\))?, '
+            r'(rohd_value_)?values_0_(\.read\(\))?\);')),
+        contains('values = rohd_value_values;'),
+      ),
     );
 
     SimCompare.checkSystemCVector(dut, [
@@ -374,10 +389,10 @@ void main() {
     expect(systemC, contains('source.pair(pair_0);'));
     expect(
       systemC,
-      contains(
-        'pair = sc_uint<8>(pair_low.read()) | '
-        '(sc_uint<8>(pair_high.read()) << 4);',
-      ),
+      // Assembled in a levelized method, from locals or from signals.
+      matches(
+          RegExp(r'pair = sc_uint<8>\((rohd_value_)?pair_low(\.read\(\))?\) \| '
+              r'\(sc_uint<8>\((rohd_value_)?pair_high(\.read\(\))?\) << 4\);')),
     );
 
     SimCompare.checkSystemCVector(dut, [

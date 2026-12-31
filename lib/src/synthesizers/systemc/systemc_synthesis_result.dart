@@ -7,6 +7,8 @@
 // 2026 May
 // Author: Desmond A. Kirkpatrick <desmond.a.kirkpatrick@intel.com>
 
+import 'dart:math';
+
 import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 import 'package:rohd/rohd.dart';
@@ -111,7 +113,7 @@ class SystemCSynthesisResult extends SynthesisResult {
         (s) => s.needsInstantiation,
       ))
         smi.name,
-      ..._arrayElementsWritten.keys,
+      ..._arrayElementsWritten.keys.where((e) => !_packedElements.contains(e)),
     };
 
     if (targets.isEmpty) {
@@ -144,6 +146,24 @@ class SystemCSynthesisResult extends SynthesisResult {
         final lineText = scText.substring(lineStart, i);
         for (final match in identRe.allMatches(lineText)) {
           final word = match.group(0)!;
+          // A levelized method assigns a signal's local value; that is
+          // where the signal is assigned, at the signal's name.
+          if (word.startsWith(_localPrefix)) {
+            final names =
+                targetsByIdentifier[word.substring(_localPrefix.length)];
+            final list = names?.length == 1 ? _scLineMap[names!.single] : null;
+            final column = match.start + _localPrefix.length + 1;
+            final pos = '$lineNum:$column';
+            final declaration = RegExp(r'(bool|>)\s+$')
+                .hasMatch(lineText.substring(0, match.start));
+            if (list != null &&
+                !declaration &&
+                _isAssignmentLhs(lineText, match.end) &&
+                !list.contains(pos)) {
+              list.add(pos);
+            }
+            continue;
+          }
           final names = targetsByIdentifier[word];
           if (names == null || names.length != 1) {
             continue;
@@ -175,8 +195,15 @@ class SystemCSynthesisResult extends SynthesisResult {
               signal is SynthLogicArrayStructureElement) &&
           !signal.declarationCleared &&
           signal.replacement == null) {
-        (arrayExpressions[_arrayElementReadExpr(signal)] ??= {})
-            .add(signal.name);
+        final read = _arrayElementReadExpr(signal);
+        final root = _sensitivityName(signal);
+        // A levelized method reads the array from its local.
+        for (final expression in [
+          read,
+          read.replaceAll('$root.read()', '$_localPrefix$root'),
+        ]) {
+          (arrayExpressions[expression] ??= {}).add(signal.name);
+        }
       }
     }
     for (final entry
@@ -310,12 +337,16 @@ class SystemCSynthesisResult extends SynthesisResult {
         .where((e) => !_promotedClockSignals.contains(e.name))
         .sorted((a, b) => a.name.compareTo(b.name))) {
       final n = _scName(sig.name);
+      if (_localOnlySignals.contains(n)) {
+        continue;
+      }
       declarations.add('  ${systemCSignalType(sig.width)} $n{"$n"};');
     }
 
     // Declare individual signals for array elements that are written to
     // (FlipFlop/Sequential outputs targeting array elements).
-    for (final elemName in _arrayElementsWritten.keys) {
+    for (final elemName in _arrayElementsWritten.keys
+        .where((e) => !_packedElements.contains(e))) {
       final n = _scName(elemName);
       final width = _arrayElementsWritten[elemName]!;
       declarations.add('  ${systemCSignalType(width)} $n{"$n"};');
@@ -489,7 +520,12 @@ class SystemCSynthesisResult extends SynthesisResult {
     for (final list in result.values) {
       list.sort((a, b) => a.index.compareTo(b.index));
     }
-    return result;
+
+    // The signals above come from a hash map, in an order that differs
+    // between runs, so the parents are put in order by name.
+    return {
+      for (final parent in result.keys.toList()..sort()) parent: result[parent]!
+    };
   }
 
   // ────────────────────────────────────────────────────────────────────
@@ -522,9 +558,12 @@ class SystemCSynthesisResult extends SynthesisResult {
       }
       final bigVal = val.toBigInt();
       if (width > 64) {
-        // Use hex string constructor for sc_biguint
+        // A hex string whose first digit has its top bit set would be read
+        // as negative and sign-extended; a leading 0 digit keeps it unsigned.
+        // Only then is it added: ICSC rejects digits beyond the width.
         final hex = bigVal.toUnsigned(width).toRadixString(16);
-        return '${systemCType(width)}("0x$hex")';
+        final pad = int.parse(hex[0], radix: 16) >= 8 ? '0' : '';
+        return '${systemCType(width)}("0x$pad$hex")';
       }
       // For uint64 values above INT64_MAX, add ULL suffix
       if (bigVal > (BigInt.one << 63) - BigInt.one) {
@@ -603,8 +642,8 @@ class SystemCSynthesisResult extends SynthesisResult {
     return _scName(current.name);
   }
 
-  /// Generates an SC_METHOD for inline gates (like SV `assign` stmts).
-  _MethodResult? _buildInlineGates() {
+  /// The assignments of inline gates (like SV `assign` stmts).
+  List<_ScMethodAssignment> _inlineGateAssignments() {
     final inlineGates = _synthModuleDefinition.subModuleInstantiations
         .where(
           (s) =>
@@ -614,10 +653,6 @@ class SystemCSynthesisResult extends SynthesisResult {
         )
         .cast<SystemCSynthSubModuleInstantiation>()
         .toList();
-
-    if (inlineGates.isEmpty) {
-      return null;
-    }
 
     final assignments = <_ScMethodAssignment>[];
 
@@ -725,11 +760,7 @@ class SystemCSynthesisResult extends SynthesisResult {
       ssmi.clearInstantiation();
     }
 
-    if (assignments.isEmpty) {
-      return null;
-    }
-
-    return _emitGroupedAssignments('assign', assignments);
+    return assignments;
   }
 
   /// Maps an InlineSystemVerilog gate to a C++ expression.
@@ -888,7 +919,19 @@ class SystemCSynthesisResult extends SynthesisResult {
     // ── Dynamic bit index ──
     if (m is IndexGate) {
       final vals = inputs.values.toList();
-      return 'static_cast<bool>(${vals[0]}[${vals[1]}])';
+      final module = m as Module;
+      final width = module.inputs.values.first.width;
+      final indexWidth = module.inputs.values.elementAt(1).width;
+      // A bool has no bits to select, and SystemC rejects a bit select out
+      // of range; both read as false, as in two-state RTL.
+      if (width == 1) {
+        return '(${vals[1]} == 0 && static_cast<bool>(${vals[0]}))';
+      }
+      final select = 'static_cast<bool>(${vals[0]}[${vals[1]}])';
+      if ((BigInt.one << indexWidth) <= BigInt.from(width)) {
+        return select;
+      }
+      return '(${vals[1]} < $width ? $select : false)';
     }
 
     // ── Mux (ternary) ──
@@ -1003,6 +1046,10 @@ class SystemCSynthesisResult extends SynthesisResult {
   // Combinational / Sequential processes
   // ────────────────────────────────────────────────────────────────────
 
+  /// The assignments of `Combinational` blocks, which [_buildProcesses]
+  /// collects for [_emitLevelized].
+  final List<_ScMethodAssignment> _combinationalAssignments = [];
+
   _MethodResult? _buildProcesses() {
     final setupBuf = StringBuffer();
     final bodyBuf = StringBuffer();
@@ -1018,18 +1065,10 @@ class SystemCSynthesisResult extends SynthesisResult {
       final m = ssmi.module;
 
       if (m is Combinational) {
-        final name = 'comb_$idx';
-        idx++;
-
         final sensitivities = ssmi.inputMapping.values
             .where((sl) => !sl.declarationCleared && !sl.isConstant)
             .map(_sensitivityName)
             .toSet();
-
-        setupBuf.writeln('    SC_METHOD($name);');
-        for (final sig in sensitivities) {
-          setupBuf.writeln('    sensitive << $sig;');
-        }
 
         // Build maps keyed by port name (what verilogContents expects)
         final inputsMap = ssmi.inputMapping.map(
@@ -1039,13 +1078,15 @@ class SystemCSynthesisResult extends SynthesisResult {
           (k, sl) => MapEntry(k, _scName(sl.name)),
         );
 
-        bodyBuf.writeln('  void $name() {');
+        final body = StringBuffer();
         for (final c in m.conditionals) {
-          bodyBuf.write(_conditionalToSC(c, 2, inputsMap, outputsMap));
+          body.write(_conditionalToSC(c, 2, inputsMap, outputsMap));
         }
-        bodyBuf
-          ..writeln('  }')
-          ..writeln();
+        _combinationalAssignments.add(_ScMethodAssignment(
+          bodyLines: [body.toString().trimRight()],
+          sensitivities: sensitivities,
+          destinations: outputsMap.values.toSet(),
+        ));
         ssmi.clearInstantiation();
       } else if (m is Sequential) {
         final resetEntry = ssmi.inputMapping.entries
@@ -1551,11 +1592,7 @@ class SystemCSynthesisResult extends SynthesisResult {
   // Wire assignments
   // ────────────────────────────────────────────────────────────────────
 
-  _MethodResult? _buildWireAssignments() {
-    if (_synthModuleDefinition.assignments.isEmpty) {
-      return null;
-    }
-
+  List<_ScMethodAssignment> _wireAssignments() {
     final assignments = <_ScMethodAssignment>[];
 
     // Group partial assignments by destination for concatenated writes
@@ -1583,27 +1620,43 @@ class SystemCSynthesisResult extends SynthesisResult {
       }
     }
 
-    // Emit grouped partial assignments as shift-or concatenation
+    // Emit grouped partial assignments as shift-or concatenation. Array
+    // elements of the same destination, such as a child's output bound to
+    // a slice, join the same write: a signal has one driver.
+    final assembled = {
+      for (final entry in _arrayElementsByParent.entries)
+        _scName(entry.key): entry.value
+    };
     for (final entry in partialsByDst.entries) {
       final dstName = entry.key;
       final partials = entry.value
         ..sort((a, b) => a.dstLowerIndex.compareTo(b.dstLowerIndex));
+      final elements = assembled[dstName] ?? const [];
+      if (elements.isNotEmpty) {
+        _assembledWithPartials.add(dstName);
+      }
 
       // Find total width from the destination SynthLogic
-      final dstWidth = partials.last.dstUpperIndex + 1;
+      final dstWidth = [
+        partials.last.dstUpperIndex + 1,
+        for (final e in elements) e.index + e.width,
+      ].reduce(max);
       final utype = systemCType(dstWidth);
       final parts = <String>[];
       final sensitivities = <String>{};
+      void addPart(String srcExpr, int low) {
+        parts.add(low == 0 ? '$utype($srcExpr)' : '($utype($srcExpr) << $low)');
+      }
+
       for (final p in partials) {
         if (!p.src.isConstant) {
           sensitivities.add(_sensitivityName(p.src));
         }
-        final srcExpr = _synthLogicReadExpr(p.src);
-        if (p.dstLowerIndex == 0) {
-          parts.add('$utype($srcExpr)');
-        } else {
-          parts.add('($utype($srcExpr) << ${p.dstLowerIndex})');
-        }
+        addPart(_synthLogicReadExpr(p.src), p.dstLowerIndex);
+      }
+      for (final e in elements) {
+        sensitivities.add(_scName(e.elemName));
+        addPart('${_scName(e.elemName)}.read()', e.index);
       }
       assignments.add(
         _ScMethodAssignment(
@@ -1614,43 +1667,202 @@ class SystemCSynthesisResult extends SynthesisResult {
       );
     }
 
-    return _emitGroupedAssignments('wire_assign', assignments);
+    return assignments;
   }
 
-  _MethodResult _emitGroupedAssignments(
-    String methodPrefix,
-    List<_ScMethodAssignment> assignments,
-  ) {
-    final groups = <_ScMethodAssignmentGroup>[];
+  /// Generated signals that levelized methods keep only in locals, which
+  /// are therefore not declared.
+  final Set<String> _localOnlySignals = {};
 
-    for (final assignment in assignments) {
-      final group = groups.firstWhereOrNull((g) => g.canAdd(assignment));
-      if (group == null) {
-        groups.add(_ScMethodAssignmentGroup()..add(assignment));
-      } else {
-        group.add(assignment);
+  /// Whether [signal], written by a levelized method, needs no signal: its
+  /// name is generated, it is no port, and nothing in [readElsewhere] reads
+  /// it.
+  bool _localOnly(String signal, String readElsewhere) {
+    final port = [
+      ..._synthModuleDefinition.outputs,
+      ..._synthModuleDefinition.inOuts,
+    ].any((sig) => _scName(sig.name) == signal);
+    if (!signal.startsWith('_') ||
+        port ||
+        RegExp('(?<![\\w])${RegExp.escape(signal)}(?![\\w])')
+            .hasMatch(readElsewhere)) {
+      return false;
+    }
+    _localOnlySignals.add(signal);
+    return true;
+  }
+
+  /// The prefix of the local holding a signal's value in a levelized method.
+  static const _localPrefix = 'rohd_value_';
+
+  /// Widths of the signals this module declares, by SystemC name.
+  late final Map<String, int> _declaredWidths = {
+    for (final sig in _synthModuleDefinition.outputs)
+      _scName(sig.name): sig.width,
+    for (final sig in _synthModuleDefinition.inOuts)
+      _scName(sig.name): sig.width,
+    for (final sig in _synthModuleDefinition.internalSignals
+        .where((e) => e.needsDeclaration))
+      _scName(sig.name): sig.width,
+    for (final entry in _arrayElementsWritten.entries)
+      _scName(entry.key): entry.value,
+  };
+
+  /// Emits [assignments] as levelized `SC_METHOD`s.
+  ///
+  /// Assignments connected by what one writes and another reads share one
+  /// method, which evaluates them once, in dependency order, into C++
+  /// locals, and writes each signal at its end. A method is sensitive only
+  /// to what it reads from outside, so it never triggers itself, and a
+  /// change propagates through it in one evaluation rather than over many
+  /// delta cycles. Assignments in a combinational loop, or whose text does
+  /// not read and write their signals in the expected forms, each keep a
+  /// method of their own.
+  ///
+  /// A signal with an unpreferred (generated) name that only its own method
+  /// reads is kept in its local alone: it has no signal and no write, which
+  /// SystemC would otherwise schedule on every evaluation. [readElsewhere]
+  /// is the module's other emitted text, which shows what else reads it.
+  _MethodResult? _emitLevelized(List<_ScMethodAssignment> assignments,
+      {String readElsewhere = ''}) {
+    if (assignments.isEmpty) {
+      return null;
+    }
+    final count = assignments.length;
+    final writer = <String, int>{};
+    for (final (i, a) in assignments.indexed) {
+      for (final d in a.destinations) {
+        writer[d] = i;
       }
     }
+    final reads = [
+      for (final a in assignments)
+        {
+          for (final s in a.sensitivities)
+            if (writer[s] case final j?) j
+        }
+    ];
 
-    final setupBuf = StringBuffer();
-    final bodyBuf = StringBuffer();
-
-    for (var i = 0; i < groups.length; i++) {
-      final group = groups[i];
-      final methodName = '${methodPrefix}_$i';
-      setupBuf.writeln('    SC_METHOD($methodName);');
-      for (final sig in group.sensitivities) {
-        setupBuf.writeln('    sensitive << $sig;');
+    // Connected components of the dependency graph.
+    final root = List.generate(count, (i) => i);
+    int find(int i) => root[i] == i ? i : root[i] = find(root[i]);
+    for (var i = 0; i < count; i++) {
+      for (final j in reads[i]) {
+        root[find(i)] = find(j);
       }
+    }
+    final components = <int, List<int>>{};
+    for (var i = 0; i < count; i++) {
+      components.putIfAbsent(find(i), () => []).add(i);
+    }
 
-      bodyBuf
-        ..writeln('  void $methodName() {')
-        ..writeln(group.bodyLines.join('\n'))
+    final setup = StringBuffer();
+    final body = StringBuffer();
+    var methods = 0;
+    void emit(String prefix, List<String> lines, Set<String> sensitivities) {
+      final name = '${prefix}_${methods++}';
+      setup.writeln('    SC_METHOD($name);');
+      for (final sig in sensitivities) {
+        setup.writeln('    sensitive << $sig;');
+      }
+      body
+        ..writeln('  void $name() {')
+        ..writeln(lines.join('\n'))
         ..writeln('  }')
         ..writeln();
     }
 
-    return _MethodResult(setup: setupBuf.toString(), body: bodyBuf.toString());
+    for (final members in components.values) {
+      final order = _levelOrder(members, reads);
+      final levelized = order == null
+          ? null
+          : _levelize([for (final i in order) assignments[i]],
+              readElsewhere: readElsewhere);
+      if (levelized == null) {
+        for (final i in members) {
+          final a = assignments[i];
+          emit('assign', a.bodyLines, a.sensitivities);
+        }
+      } else {
+        emit('evaluate', levelized.lines, levelized.sensitivities);
+      }
+    }
+    return _MethodResult(setup: setup.toString(), body: body.toString());
+  }
+
+  /// [members] in an order in which each follows those it reads, or null
+  /// when they read one another in a loop.
+  static List<int>? _levelOrder(List<int> members, List<Set<int>> reads) {
+    final inside = members.toSet();
+    final waiting = {
+      for (final i in members) i: reads[i].where(inside.contains).toSet()
+    };
+    if (waiting.entries.any((e) => e.value.contains(e.key))) {
+      return null;
+    }
+    final order = <int>[];
+    while (waiting.isNotEmpty) {
+      final ready = waiting.entries
+          .where((e) => e.value.isEmpty)
+          .map((e) => e.key)
+          .toList()
+        ..sort();
+      if (ready.isEmpty) {
+        return null;
+      }
+      for (final i in ready) {
+        waiting.remove(i);
+        order.add(i);
+      }
+      for (final pending in waiting.values) {
+        pending.removeAll(ready);
+      }
+    }
+    return order;
+  }
+
+  /// The body and sensitivity of one method evaluating [ordered], or null
+  /// when a signal it writes is not read and written in the forms this
+  /// rewrites, or has no known width.
+  ({List<String> lines, Set<String> sensitivities})? _levelize(
+      List<_ScMethodAssignment> ordered,
+      {required String readElsewhere}) {
+    final written = <String>[
+      for (final a in ordered) ...a.destinations,
+    ];
+    if (written.any((d) => !_declaredWidths.containsKey(d))) {
+      return null;
+    }
+    String local(String d) => '$_localPrefix$d';
+    final rewritten = <String>[];
+    for (final a in ordered) {
+      for (var line in a.bodyLines) {
+        for (final d in written) {
+          final name = RegExp.escape(d);
+          line = line
+              .replaceAll(RegExp('(?<![\\w.])$name\\.read\\(\\)'), local(d))
+              .replaceAllMapped(
+                  RegExp('^(\\s*)$name(\\s*=)(?!=)', multiLine: true),
+                  (m) => '${m[1]}${local(d)}${m[2]}');
+          if (RegExp('(?<![\\w.])$name(?!\\w)').hasMatch(line)) {
+            return null;
+          }
+        }
+        rewritten.add(line);
+      }
+    }
+    return (
+      lines: [
+        for (final d in written)
+          '    ${systemCType(_declaredWidths[d]!)} ${local(d)} = 0;',
+        ...rewritten,
+        for (final d in written)
+          if (!_localOnly(d, readElsewhere)) '    $d = ${local(d)};',
+      ],
+      sensitivities: {
+        for (final a in ordered) ...a.sensitivities,
+      }.difference(written.toSet()),
+    );
   }
 
   // ────────────────────────────────────────────────────────────────────
@@ -1939,12 +2151,54 @@ class SystemCSynthesisResult extends SynthesisResult {
   ) {
     _subMembers = _buildSubModuleMembers(getInstanceTypeOfModule);
 
-    final inlineGates = _buildInlineGates();
-    final processes = _buildProcesses();
-    final wireAssigns = _buildWireAssignments();
-    final arrayAssembly = _buildArrayAssemblyMethod();
+    final inlineGates = _inlineGateAssignments();
+    var processes = _buildProcesses();
+    final wireAssigns = _wireAssignments();
+    var arrayAssembly = _arrayAssemblyAssignments();
     final subBindings = _buildSubModuleBindings(getInstanceTypeOfModule);
     final inputBindingBridges = _buildInputBindingBridgeMethods();
+    if (processes != null) {
+      final assemblies = {for (final a in arrayAssembly) ...a.destinations};
+      final packed = <String>{};
+      processes = _MethodResult(
+          setup: processes.setup,
+          body: _packClockedArrays(processes.body,
+              elsewhere: [
+                for (final a in [
+                  ...inlineGates,
+                  ..._combinationalAssignments,
+                  ...wireAssigns,
+                ])
+                  ...a.bodyLines,
+                if (inputBindingBridges != null) ...[
+                  inputBindingBridges.setup,
+                  inputBindingBridges.body,
+                ],
+                subBindings,
+                ..._constInputInits,
+              ].join('\n'),
+              assembled: assemblies,
+              packed: packed));
+      arrayAssembly = [
+        for (final a in arrayAssembly)
+          if (!a.destinations.any(packed.contains)) a
+      ];
+    }
+    final evaluation = _emitLevelized([
+      ...inlineGates,
+      ..._combinationalAssignments,
+      ...wireAssigns,
+      ...arrayAssembly,
+    ],
+        readElsewhere: [
+          if (processes != null) ...[processes.setup, processes.body],
+          if (inputBindingBridges != null) ...[
+            inputBindingBridges.setup,
+            inputBindingBridges.body,
+          ],
+          subBindings,
+          ..._constInputInits,
+        ].join('\n'));
 
     // Build internal signals, appending dummy signals for unconnected
     // submodule outputs (populated by _buildSubModuleBindings above).
@@ -1957,63 +2211,138 @@ class SystemCSynthesisResult extends SynthesisResult {
 
     final ctorParts = <String>[
       if (_constInputInits.isNotEmpty) _constInputInits.join('\n'),
-      if (inlineGates != null) inlineGates.setup,
+      if (evaluation != null) evaluation.setup,
       if (processes != null) processes.setup,
-      if (wireAssigns != null) wireAssigns.setup,
-      if (arrayAssembly != null) arrayAssembly.setup,
       if (inputBindingBridges != null) inputBindingBridges.setup,
       if (subBindings.isNotEmpty) subBindings,
     ];
     _ctorBody = ctorParts.join();
 
     final bodyParts = <String>[
-      if (inlineGates != null) inlineGates.body,
+      if (evaluation != null) evaluation.body,
       if (processes != null) processes.body,
-      if (wireAssigns != null) wireAssigns.body,
-      if (arrayAssembly != null) arrayAssembly.body,
       if (inputBindingBridges != null) inputBindingBridges.body,
     ];
     _methodBodies = bodyParts.where((s) => s.isNotEmpty).join('\n');
   }
 
-  /// Builds an SC_METHOD that assembles individual array element signals
-  /// back into their parent signal via concatenation.
-  _MethodResult? _buildArrayAssemblyMethod() {
-    if (_arrayElementsByParent.isEmpty) {
-      return null;
+  /// Array elements held in their parent's register instead of separate
+  /// signals, by [_packClockedArrays].
+  final Set<String> _packedElements = {};
+
+  /// Holds in one register each array whose elements a single clocked
+  /// thread writes and only their assembly into the array reads, as the
+  /// SystemVerilog holds a packed array.
+  ///
+  /// The thread updates a local copy of the array, a part per element
+  /// written, and writes it back before waiting; the array's separate
+  /// element signals and their assembly go away. [elsewhere] is the other
+  /// generated text, [assembled] the arrays assembled from their elements,
+  /// and [packed] receives the arrays packed. Returns the new [body].
+  String _packClockedArrays(String body,
+      {required String elsewhere,
+      required Set<String> assembled,
+      required Set<String> packed}) {
+    final methods =
+        RegExp(r'^  void (\w+)\(\) \{\n[\s\S]*?^  \}\n', multiLine: true)
+            .allMatches(body)
+            .toList();
+    final texts = [for (final m in methods) m.group(0)!];
+    final loop = RegExp(r'^    while \(true\) \{\n', multiLine: true);
+    final wait = RegExp(r'^      wait\(\);$', multiLine: true);
+    for (final MapEntry(key: parent, value: elements)
+        in _arrayElementsByParent.entries) {
+      final p = _scName(parent);
+      final width = _declaredWidths[p];
+      if (width == null || width < 2 || !assembled.contains(p)) {
+        continue;
+      }
+      var next = 0;
+      for (final e in elements) {
+        next = e.index == next ? next + e.width : -1;
+      }
+      final names = [for (final e in elements) _scName(e.elemName)];
+      RegExp word(String n) => RegExp('\\b$n\\b');
+      if (next != width || names.any((n) => word(n).hasMatch(elsewhere))) {
+        continue;
+      }
+      final writers = [
+        for (var i = 0; i < methods.length; i++)
+          if (names.any((n) => word(n).hasMatch(texts[i]))) i
+      ];
+      if (writers.length != 1 ||
+          methods.where((m) => m[1] == methods[writers.single][1]).length !=
+              1) {
+        continue;
+      }
+      var text = texts[writers.single];
+      if (loop.allMatches(text).length != 1 ||
+          wait.allMatches(text).length != 1) {
+        continue;
+      }
+      final local = 'rohd_next_$p';
+      final edited = names.indexed.every((entry) {
+        final (i, n) = entry;
+        final e = elements[i];
+        final write = RegExp('^(\\s*)$n = (.*);\$', multiLine: true);
+        if (write.allMatches(text).length != word(n).allMatches(text).length) {
+          return false;
+        }
+        final part = e.width == 1
+            ? '[${e.index}]'
+            : '.range(${e.index + e.width - 1}, ${e.index})';
+        text = text.replaceAllMapped(
+            write, (m) => '${m[1]}$local$part = ${m[2]};');
+        return true;
+      });
+      if (!edited) {
+        continue;
+      }
+      texts[writers.single] = text
+          .replaceFirstMapped(loop,
+              (m) => '${m[0]}      ${systemCType(width)} $local = $p.read();\n')
+          .replaceFirst(wait, '      $p = $local;\n      wait();');
+      packed.add(p);
+      _packedElements.addAll(elements.map((e) => e.elemName));
     }
+    final result = StringBuffer();
+    var at = 0;
+    for (var i = 0; i < methods.length; i++) {
+      result
+        ..write(body.substring(at, methods[i].start))
+        ..write(texts[i]);
+      at = methods[i].end;
+    }
+    return (result..write(body.substring(at))).toString();
+  }
 
-    final setupBuf = StringBuffer();
-    final bodyBuf = StringBuffer();
-    var methodIdx = 0;
+  /// Parents whose array elements are written together with partial wire
+  /// assignments, by [_wireAssignments].
+  final Set<String> _assembledWithPartials = {};
 
+  /// Assignments that assemble individual array element signals back into
+  /// their parent signal via concatenation.
+  List<_ScMethodAssignment> _arrayAssemblyAssignments() {
+    final assignments = <_ScMethodAssignment>[];
     for (final entry in _arrayElementsByParent.entries) {
       final parentName = _scName(entry.key);
-      final elements = entry.value;
-      final methodName = 'array_assemble_$methodIdx';
-      methodIdx++;
-
-      setupBuf.writeln('    SC_METHOD($methodName);');
-      for (final elem in elements) {
-        setupBuf.writeln('    sensitive << ${_scName(elem.elemName)};');
+      if (_assembledWithPartials.contains(parentName)) {
+        continue;
       }
-
-      // Build concatenation: (elem[N-1], ..., elem[1], elem[0])
-      // SystemC concat is MSB-first, so highest index first
-      // Wrap 1-bit (bool) elements in sc_uint<1>() for proper concat
+      final elements = entry.value;
+      // SystemC concat is MSB-first, so highest index first. Wrap 1-bit
+      // (bool) elements in sc_uint<1>() for proper concat.
       final concatParts = elements.reversed.map((e) {
         final read = '${_scName(e.elemName)}.read()';
         return e.width == 1 ? 'sc_uint<1>($read)' : read;
       }).toList();
-
-      bodyBuf
-        ..writeln('  void $methodName() {')
-        ..writeln('    $parentName = (${concatParts.join(', ')});')
-        ..writeln('  }')
-        ..writeln();
+      assignments.add(_ScMethodAssignment(
+        bodyLines: ['    $parentName = (${concatParts.join(', ')});'],
+        sensitivities: {for (final e in elements) _scName(e.elemName)},
+        destinations: {parentName},
+      ));
     }
-
-    return _MethodResult(setup: setupBuf.toString(), body: bodyBuf.toString());
+    return assignments;
   }
 
   // ────────────────────────────────────────────────────────────────────
@@ -2079,22 +2408,6 @@ class _ScMethodAssignment {
     required this.sensitivities,
     required this.destinations,
   });
-}
-
-class _ScMethodAssignmentGroup {
-  final List<String> bodyLines = [];
-  final Set<String> sensitivities = {};
-  final Set<String> destinations = {};
-
-  bool canAdd(_ScMethodAssignment assignment) =>
-      !assignment.sensitivities.any(destinations.contains) &&
-      !assignment.destinations.any(sensitivities.contains);
-
-  void add(_ScMethodAssignment assignment) {
-    bodyLines.addAll(assignment.bodyLines);
-    sensitivities.addAll(assignment.sensitivities);
-    destinations.addAll(assignment.destinations);
-  }
 }
 
 /// Collects clocked process data for consolidation by (clock, reset) pair.

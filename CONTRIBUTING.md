@@ -77,6 +77,10 @@ bash tool/gh_actions/install_systemc.sh
 ```
 
 These are optional Unix setup helpers, not prerequisites for the Dart runners.
+On Linux, `tool/gh_actions/install_icsc.sh` installs the optional Intel
+Compiler for SystemC into `ICSC_HOME` (default `$HOME/sc_tools`) for
+`test/systemc_icsc_test.dart`, which is skipped without it; see
+[generation](doc/user_guide/_docs/A21-generation.md).
 On Windows, install a backend's native tools only when you need that backend;
 WSL is an alternative for Linux-only backend/toolchain workflows.
 

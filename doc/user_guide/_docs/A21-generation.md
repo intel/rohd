@@ -118,10 +118,19 @@ void main() async {
 ```
 
 The generated SystemC uses `SC_MODULE`, `SC_METHOD`, and `SC_CTHREAD`
-constructs. Combinational logic becomes `SC_METHOD` processes, compatible
-sequential logic (flip-flops and `Sequential` blocks sharing the same clock,
-reset, and reset mode) is consolidated into an `SC_CTHREAD`, and sub-modules
-are instantiated with port bindings.
+constructs. Combinational logic becomes levelized `SC_METHOD` processes:
+logic connected by the signals one part writes and another reads shares a
+method, which evaluates it once, in dependency order, into C++ locals and
+writes each signal at its end. A generated intermediate signal (one whose
+name starts with `_`) that nothing outside its method reads stays a local and
+is not declared as a signal. Compatible sequential logic (flip-flops and
+`Sequential` blocks sharing the same clock, reset, and reset mode) is
+consolidated into an `SC_CTHREAD`, and sub-modules are instantiated with port
+bindings. As in the generated SystemVerilog, an array whose elements one
+`SC_CTHREAD` writes, such as a register file's storage, is one packed
+register: the thread updates a local copy, a part per element, and writes it
+back once per cycle. Elements bound to a sub-module's ports remain separate
+signals, since SystemC binds a port only to a whole channel.
 
 ROHD's emitted SystemC representation uses two-state `bool`, `sc_uint<N>`, and
 `sc_biguint<N>` types and does not preserve X/Z semantics. If any bit of a
@@ -149,12 +158,19 @@ simulation runtime.
 
 Run the optional Intel synthesis and RTL simulation regressions with Intel
 Compiler for SystemC, CMake/CTest, and Icarus Verilog (`iverilog` and `vvp`
-on `PATH`):
+on `PATH`). On Linux, `tool/gh_actions/install_icsc.sh` builds and installs
+the compiler, with its Clang/LLVM, into `ICSC_HOME` (default
+`$HOME/sc_tools`); the build takes about an hour and needs about 20 GB of
+disk while it runs:
 
 ```sh
+ICSC_HOME="$HOME/sc_tools" tool/gh_actions/install_icsc.sh
 ICSC_HOME="$HOME/sc_tools" LD_LIBRARY_PATH="$HOME/sc_tools/lib:$HOME/sc_tools/lib64" \
   dart test test/systemc_icsc_test.dart
 ```
+
+These tests are skipped unless `ICSC_HOME` names an installed compiler; set
+`ROHD_REQUIRE_ICSC=1` to make a missing installation fail instead.
 
 The regression builds Intel's synthesis target with `-O0` and uses
 `NO_FUNC_THREAD` to emit inline thread logic for Icarus. The vector tests

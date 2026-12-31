@@ -19,6 +19,56 @@ import 'package:test/test.dart';
 
 import 'systemc_test_utils.dart';
 
+class _Invert extends Module {
+  _Invert(Logic a) : super(name: 'invert', definitionName: 'Invert') {
+    a = addInput('a', a, width: a.width);
+    addOutput('y', width: a.width) <= ~a;
+  }
+}
+
+/// Concatenates whether any input bit is set with a child's inversion of
+/// bit 0.
+class _ChildInConcat extends Module {
+  _ChildInConcat(Logic a) : super(name: 'child_in_concat') {
+    a = addInput('a', a, width: a.width);
+    addOutput('joined', width: 2) <=
+        [a.or(), _Invert(a[0]).output('y')].concat();
+  }
+}
+
+/// XORs a 65-bit constant of 64 ones, whose hex starts with `f`.
+class _HighDigitConstant extends Module {
+  _HighDigitConstant(Logic a) : super(name: 'high_digit_constant') {
+    a = addInput('a', a);
+    final mixed =
+        Const(LogicValue.ofBigInt((BigInt.one << 64) - BigInt.one, 65)) ^
+            a.zeroExtend(65);
+    addOutput('top') <= mixed[64];
+    addOutput('below') <= mixed[63];
+  }
+}
+
+class _Joined extends Module {
+  _Joined(Logic a, Logic b) : super(name: 'joined') {
+    a = addInput('a', a, width: a.width);
+    b = addInput('b', b, width: b.width);
+    addOutput('joined', width: a.width + b.width) <= [b, a].rconcat();
+  }
+}
+
+/// Selects a bit of a one-bit flag and of a 3-bit word, by an index that can
+/// exceed both.
+class _DynamicSelects extends Module {
+  _DynamicSelects(Logic flag, Logic word, Logic index)
+      : super(name: 'dynamic_selects') {
+    flag = addInput('flag', flag);
+    word = addInput('word', word, width: word.width);
+    index = addInput('index', index, width: index.width);
+    addOutput('fromFlag') <= flag[index];
+    addOutput('fromWord') <= word[index];
+  }
+}
+
 class _ChoiceLeaf extends Module {
   Logic get result => output('result');
 
@@ -146,6 +196,29 @@ class MixedResetModesModule extends Module {
 }
 
 /// A chained combinational module for checking generated sensitivity lists.
+/// A packed array of registers written by address, as a register file
+/// writes its storage.
+class _ArrayRegisters extends Module {
+  _ArrayRegisters(Logic clk, Logic we, Logic addr, Logic data)
+      : super(name: 'array_registers') {
+    clk = addInput('clk', clk);
+    we = addInput('we', we);
+    addr = addInput('addr', addr, width: 2);
+    data = addInput('data', data, width: 4);
+    final bank = LogicArray([2, 2], 4, name: 'bank');
+    final leaves = bank.leafElements;
+    Sequential(clk, [
+      If(we, then: [
+        Case(addr, [
+          for (var i = 0; i < leaves.length; i++)
+            CaseItem(Const(i, width: 2), [leaves[i] < data])
+        ])
+      ])
+    ]);
+    addOutput('all', width: bank.width) <= bank;
+  }
+}
+
 class ChainedGateModule extends Module {
   ChainedGateModule(Logic a, Logic b, Logic c)
       : super(name: 'ChainedGateModule') {
@@ -273,6 +346,60 @@ void main() {
       SimCompare.checkSystemCVector(mod, [
         Vector({'select': 1}, {'q': WideConditionalConstantModule.constant}),
         Vector({'select': 0}, {'q': BigInt.zero}),
+      ]);
+    });
+
+    test('a child output and a local bit concatenated have one driver',
+        () async {
+      // The child's output is bound to an element of the concatenation and
+      // the local bit is a partial assignment of it; SystemC allows one
+      // driver per signal, so both are written by one method.
+      final mod = _ChildInConcat(Logic(width: 4));
+      await mod.build();
+      SimCompare.checkSystemCVector(mod, [
+        for (final a in [0, 1, 6, 15])
+          Vector({'a': a}, {'joined': (a == 0 ? 0 : 2) | (~a & 1)}),
+      ]);
+    });
+
+    test('wide constant with a high leading digit is not sign-extended',
+        () async {
+      final mod = _HighDigitConstant(Logic());
+      await mod.build();
+      SimCompare.checkSystemCVector(mod, [
+        Vector({'a': 0}, {'top': 0, 'below': 1}),
+        Vector({'a': 1}, {'top': 0, 'below': 1}),
+      ]);
+    });
+
+    test('64-bit expectations with bit 31 set are not sign-extended', () async {
+      final mod = _Joined(Logic(width: 32), Logic(width: 32));
+      await mod.build();
+      final all = (BigInt.one << 32) - BigInt.one;
+      SimCompare.checkSystemCVector(mod, [
+        Vector({'a': all, 'b': 0}, {'joined': all << 32}),
+        Vector({'a': 0, 'b': all}, {'joined': all}),
+      ]);
+    });
+
+    test('dynamic bit selects of a bool and out of range read false', () async {
+      final mod = _DynamicSelects(Logic(), Logic(width: 3), Logic(width: 2));
+      await mod.build();
+      SimCompare.checkSystemCVector(mod, [
+        for (final (flag, word, index) in [
+          (1, 7, 0),
+          (1, 7, 1),
+          (0, 5, 2),
+          (1, 5, 3),
+        ])
+          Vector({
+            'flag': flag,
+            'word': word,
+            'index': index
+          }, {
+            'fromFlag': index == 0 ? flag : 0,
+            'fromWord': index < 3 ? (word >> index) & 1 : 0,
+          }),
       ]);
     });
 
@@ -639,23 +766,23 @@ int sc_main(int, char*[]) {
       }
     });
 
-    test('independent inline gates share a method', () async {
+    test('independent inline gates each evaluate once', () async {
       final mod = GateModule(Logic(name: 'a'), Logic(name: 'b'));
       await mod.build();
 
       final systemc = SystemCService(mod, register: false).output;
-      final assignMethods =
-          RegExp(r'SC_METHOD\(assign_\d+\);').allMatches(systemc).toList();
-
-      expect(assignMethods, hasLength(1));
-      expect(systemc, contains('sensitive << a;'));
-      expect(systemc, contains('sensitive << b;'));
-      expect(systemc, contains('a_and_b = a.read() & b.read();'));
-      expect(systemc, contains('a_or_b = a.read() | b.read();'));
-      expect(systemc, contains('not_a = !a.read();'));
+      // No gate reads another, so each is its own method, sensitive only to
+      // the inputs it reads.
+      final methods =
+          RegExp(r'SC_METHOD\(evaluate_\d+\);').allMatches(systemc).toList();
+      expect(methods, hasLength(3));
+      expect(systemc, contains('rohd_value_a_and_b = a.read() & b.read();'));
+      expect(systemc, contains('rohd_value_a_or_b = a.read() | b.read();'));
+      expect(systemc, contains('rohd_value_not_a = !a.read();'));
+      expect(systemc, contains('a_and_b = rohd_value_a_and_b;'));
     });
 
-    test('chained inline gates use minimal sensitivity lists', () async {
+    test('chained inline gates evaluate in order in one method', () async {
       final mod = ChainedGateModule(
         Logic(name: 'a'),
         Logic(name: 'b'),
@@ -665,32 +792,59 @@ int sc_main(int, char*[]) {
 
       final systemc = SystemCService(mod, register: false).output;
       final sensitivityBlocks = RegExp(
-        r'SC_METHOD\(assign_\d+\);\n((?:    sensitive << .+;\n)+)',
+        r'SC_METHOD\(evaluate_\d+\);\n((?:    sensitive << .+;\n)+)',
       ).allMatches(systemc).map((match) => match.group(1)!).toList();
 
-      expect(sensitivityBlocks, hasLength(2));
+      // The chain reads its own intermediate from a local, so the method is
+      // sensitive only to the chain's inputs and evaluates once per change.
+      expect(sensitivityBlocks, hasLength(1));
       expect(
-        sensitivityBlocks,
-        contains(
-          allOf(
-            contains('sensitive << a;'),
-            contains('sensitive << b;'),
-            isNot(contains('sensitive << mid;')),
-          ),
+        sensitivityBlocks.single,
+        allOf(
+          contains('sensitive << a;'),
+          contains('sensitive << b;'),
+          contains('sensitive << c;'),
+          isNot(contains('sensitive << mid;')),
         ),
       );
-      expect(
-        sensitivityBlocks,
-        contains(
-          allOf(
-            contains('sensitive << mid;'),
-            contains('sensitive << c;'),
-            isNot(contains('sensitive << a;')),
-            isNot(contains('sensitive << b;')),
-          ),
-        ),
-      );
+      expect(systemc.indexOf('rohd_value_mid ='),
+          lessThan(systemc.lastIndexOf('rohd_value_mid')));
     });
+
+    test('an array written by one clocked thread is one packed register',
+        () async {
+      final clk = SimpleClockGenerator(10).clk;
+      final we = Logic(name: 'we');
+      final addr = Logic(name: 'addr', width: 2);
+      final data = Logic(name: 'data', width: 4);
+      final mod = _ArrayRegisters(clk, we, addr, data);
+      await mod.build();
+
+      final systemc = SystemCService(mod, register: false).output;
+      expect(systemc, contains('sc_uint<16> rohd_next_bank = bank.read();'));
+      expect(systemc, contains('rohd_next_bank.range(15, 12) = data.read();'));
+      expect(systemc, contains('bank = rohd_next_bank;'));
+      expect(systemc, isNot(contains('bank_1__1_')));
+
+      final result = await SimCompare.systemcSimCompare(
+        mod,
+        clk,
+        stimulus: () async {
+          we.inject(1);
+          addr.inject(0);
+          data.inject(5);
+          for (var i = 1; i < 8; i++) {
+            Simulator.registerAction(10 * i + 3, () {
+              we.put(i != 5);
+              addr.put(i % 4);
+              data.put(3 * i + 1);
+            });
+          }
+          Simulator.setMaxSimTime(100);
+        },
+      );
+      expect(result, isTrue);
+    }, skip: systemCIntegrationSkip);
 
     test('counter trace-based comparison', () async {
       final clk = SimpleClockGenerator(10).clk;
