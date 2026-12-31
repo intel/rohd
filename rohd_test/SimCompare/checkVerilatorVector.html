@@ -193,6 +193,53 @@ Warnings are visible but nonfatal by default.</p>
       &#39;endmodule&#39;,
     ].join(&#39;\n&#39;);
   }
+  final options = [
+    if (buildOnly) &#39;--lint-only&#39; else &#39;--binary&#39;,
+    if (withTestbench) &#39;--timing&#39;,
+    if (!buildOnly) ...[
+      &#39;--assert&#39;,
+      &#39;-j&#39;,
+      &#39;1&#39;,
+      &#39;-o&#39;,
+      &#39;rohd_sim&#39;,
+    ],
+    if (dumpWaves) &#39;--trace&#39;,
+    &#39;-Wno-fatal&#39;,
+    &#39;--top-module&#39;,
+    if (withTestbench) testbenchName else topModuleName,
+  ];
+  &#47;&#47; The result depends on Verilator, the compiler it builds with, these
+  &#47;&#47; options and the source. Waves and retained files are wanted for
+  &#47;&#47; themselves, so those runs are always made.
+  final environment = Platform.environment;
+  final verilator = &#39;${version.stdout}&#39;.trim();
+  final reusable = verilator.isNotEmpty &amp;&amp;
+      !dumpWaves &amp;&amp;
+      !dontDeleteTmpFiles &amp;&amp;
+      !_NativeResults.named(verilatorExtraArgs) &amp;&amp;
+      !_NativeResults.reads(verilog);
+  final identity = [
+    verilator,
+    verilatorExecutable,
+    if (!buildOnly)
+      _NativeResults.version(environment[&#39;CXX&#39;] ?? &#39;c++&#39;, [&#39;--version&#39;]) ??
+          &#39;&#39;,
+    for (final name in [&#39;CXX&#39;, &#39;CXXFLAGS&#39;, &#39;LDFLAGS&#39;, &#39;VERILATOR_ROOT&#39;])
+      &#39;$name=${environment[name] ?? &#39;&#39;}&#39;,
+    ...options,
+    ...verilatorExtraArgs,
+    _NativeResults.timeless(verilog),
+  ];
+  final printedBefore =
+      reusable ? _NativeResults.passed(&#39;verilator&#39;, identity) : null;
+  if (printedBefore != null) {
+    &#47;&#47; What the run printed is shown again, so that reuse changes nothing
+    &#47;&#47; a caller can see.
+    if (printedBefore.isNotEmpty) {
+      print(printedBefore);
+    }
+    return true;
+  }
   final directory = (Directory(&#39;tmp_test&#39;)..createSync(recursive: true))
       .createTempSync(&#39;verilator_&#39;)
       .absolute;
@@ -200,19 +247,7 @@ Warnings are visible but nonfatal by default.</p>
     final source = File(&#39;${directory.path}&#47;$topModuleName.sv&#39;)
       ..writeAsStringSync(verilog);
     final arguments = [
-      if (buildOnly) &#39;--lint-only&#39; else &#39;--binary&#39;,
-      if (withTestbench) &#39;--timing&#39;,
-      if (!buildOnly) ...[
-        &#39;--assert&#39;,
-        &#39;-j&#39;,
-        &#39;1&#39;,
-        &#39;-o&#39;,
-        &#39;rohd_sim&#39;,
-      ],
-      if (dumpWaves) &#39;--trace&#39;,
-      &#39;-Wno-fatal&#39;,
-      &#39;--top-module&#39;,
-      if (withTestbench) testbenchName else topModuleName,
+      ...options,
       &#39;--Mdir&#39;,
       &#39;${directory.path}&#47;obj_dir&#39;,
       ...verilatorExtraArgs,
@@ -239,6 +274,9 @@ Warnings are visible but nonfatal by default.</p>
       expect(simulation.stdout.toString(), contains(completionMarker),
           reason: &#39;Verilator simulation exited before completing the vectors.&#39;
               &#39;\nCommand: $executable\n$output&#39;);
+    }
+    if (reusable) {
+      _NativeResults.record(&#39;verilator&#39;, identity, output: warnings);
     }
     return true;
   } finally {

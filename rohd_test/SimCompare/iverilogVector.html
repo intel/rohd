@@ -168,6 +168,40 @@ generating SystemVerilog from <code>module</code>. The module still defines port
     &#39;endmodule&#39;,
   ].join(&#39;\n&#39;);
 
+  &#47;&#47; The result depends on Icarus, these options and the source. Waves and
+  &#47;&#47; retained files are wanted for themselves, so those runs are always
+  &#47;&#47; made.
+  final icarus = _NativeResults.version(iverilogExecutable, const [&#39;-V&#39;]);
+  final simulator =
+      buildOnly ? &#39;&#39; : _NativeResults.version(vvpExecutable, const [&#39;-V&#39;]);
+  final reusable = icarus != null &amp;&amp;
+      simulator != null &amp;&amp;
+      !dumpWaves &amp;&amp;
+      !dontDeleteTmpFiles &amp;&amp;
+      !_NativeResults.named(iverilogExtraArgs) &amp;&amp;
+      !_NativeResults.reads(testbench);
+  final identity = [
+    icarus ?? &#39;&#39;,
+    iverilogExecutable,
+    if (!buildOnly) ...[simulator ?? &#39;&#39;, vvpExecutable],
+    &#39;-g2012&#39;,
+    ...iverilogExtraArgs,
+    &#39;allowWarnings=$allowWarnings&#39;,
+    &#39;buildOnly=$buildOnly&#39;,
+    _NativeResults.timeless(testbench),
+  ];
+  final printedBefore =
+      reusable ? _NativeResults.passed(&#39;icarus&#39;, identity) : null;
+  if (printedBefore != null) {
+    &#47;&#47; What the run printed is shown again, so that reuse changes nothing
+    &#47;&#47; a caller can see.
+    if (printedBefore.isNotEmpty) {
+      print(printedBefore);
+    }
+    return true;
+  }
+  final printed = &lt;String&gt;[];
+
   Directory(dir).createSync(recursive: true);
   bool printIfContentsAndCheckError(dynamic output) {
     final maskedOutput = output
@@ -186,6 +220,7 @@ generating SystemVerilog from <code>module</code>. The module still defines port
         .join(&#39;\n&#39;);
     if (maskedOutput.isNotEmpty) {
       print(maskedOutput);
+      printed.add(maskedOutput);
     }
 
     return output.toString().contains(RegExp(
@@ -220,6 +255,9 @@ generating SystemVerilog from <code>module</code>. The module still defines port
       }
     }
 
+    if (reusable) {
+      _NativeResults.record(&#39;icarus&#39;, identity, output: printed.join(&#39;\n&#39;));
+    }
     return true;
   } finally {
     if (!dontDeleteTmpFiles) {
