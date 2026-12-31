@@ -45,7 +45,7 @@ printf '%s\n' \
   'fi' \
   'if [[ "${PWD##*/}" == rohd_live_debugger ]]; then' \
   '  [[ "$PWD" == "$TEST_DEBUGGER_DIR" && -f extension/devtools/build/index.html && -f extension/devtools/config.yaml ]] || exit 96' \
-  '  grep -q "^resolution: workspace$" pubspec.yaml || exit 95' \
+  '  ! grep -Fxq "resolution: workspace" pubspec.yaml || exit 95' \
   'fi' \
   'printf "%s|%s|%s\n" "${0##*/}" "$PWD" "$*" >> "$SDK_LOG"' \
   '[[ "$#" -eq 3 && "$1" == pub && "$2" == publish && "$3" == --dry-run ]] || exit 99' \
