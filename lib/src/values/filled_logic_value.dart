@@ -18,6 +18,33 @@ class _FilledLogicValue extends LogicValue {
         assert(width >= 0, 'Must be non-negative width'),
         super._();
 
+  /// The filled value of [value] with [width] bits, which is shared rather
+  /// than made anew when [width] is at most [INT_BITS].
+  ///
+  /// Simulation then neither allocates such values nor reaches values spread
+  /// across memory, and two of them are equal exactly when identical.
+  // ignore: prefer_constructors_over_static_methods - kept short for its uses
+  static _FilledLogicValue _of(_LogicValueEnum value, int width) =>
+      width <= INT_BITS
+          ? _shared[value.index * (INT_BITS + 1) + width]
+          : _FilledLogicValue(value, width);
+
+  /// The shared values for [_of], by kind and then by width.
+  static final List<_FilledLogicValue> _shared = List.unmodifiable([
+    for (final value in _LogicValueEnum.values)
+      for (var width = 0; width <= INT_BITS; width++)
+        switch (width) {
+          0 => LogicValue.empty as _FilledLogicValue,
+          1 => switch (value) {
+              _LogicValueEnum.zero => LogicValue.zero as _FilledLogicValue,
+              _LogicValueEnum.one => LogicValue.one as _FilledLogicValue,
+              _LogicValueEnum.x => LogicValue.x as _FilledLogicValue,
+              _LogicValueEnum.z => LogicValue.z as _FilledLogicValue,
+            },
+          _ => _FilledLogicValue(value, width),
+        }
+  ]);
+
   @override
   bool _equals(LogicValue other) {
     if (other.width == 0 && width == 0) {
@@ -56,11 +83,42 @@ class _FilledLogicValue extends LogicValue {
   }
 
   @override
-  LogicValue _getIndex(int index) => _FilledLogicValue(_value, 1);
+  int get smallValueBits =>
+      _value == _LogicValueEnum.one || _value == _LogicValueEnum.z
+          ? _SmallLogicValue._maskOfWidth(width)
+          : 0;
 
   @override
-  LogicValue _getRange(int start, int end) =>
-      _FilledLogicValue(_value, end - start);
+  int get smallInvalidBits =>
+      _value == _LogicValueEnum.x || _value == _LogicValueEnum.z
+          ? _SmallLogicValue._maskOfWidth(width)
+          : 0;
+
+  @override
+  void wideBitsInto(Int64List words, int valueAt, int invalidAt) {
+    final count = (width + 63) >> 6;
+    final valueWord =
+        _value == _LogicValueEnum.one || _value == _LogicValueEnum.z ? -1 : 0;
+    final invalidWord =
+        _value == _LogicValueEnum.x || _value == _LogicValueEnum.z ? -1 : 0;
+    words
+      ..fillRange(valueAt, valueAt + count, valueWord)
+      ..fillRange(invalidAt, invalidAt + count, invalidWord);
+
+    // no bit is set beyond the width
+    final beyond = width & 63;
+    if (beyond != 0) {
+      final within = (1 << beyond) - 1;
+      words[valueAt + count - 1] &= within;
+      words[invalidAt + count - 1] &= within;
+    }
+  }
+
+  @override
+  LogicValue _getIndex(int index) => _of(_value, 1);
+
+  @override
+  LogicValue _getRange(int start, int end) => _of(_value, end - start);
 
   @override
   LogicValue get reversed => this;
@@ -106,7 +164,7 @@ class _FilledLogicValue extends LogicValue {
   }
 
   @override
-  LogicValue operator ~() => _FilledLogicValue(
+  LogicValue operator ~() => _of(
       !isValid
           ? _LogicValueEnum.x
           : _value == _LogicValueEnum.zero
@@ -179,21 +237,21 @@ class _FilledLogicValue extends LogicValue {
     if (other is _FilledLogicValue) {
       if (_value == _LogicValueEnum.zero ||
           other._value == _LogicValueEnum.zero) {
-        return _FilledLogicValue(_LogicValueEnum.zero, width);
+        return _of(_LogicValueEnum.zero, width);
       }
       if (!isValid || !other.isValid) {
-        return _FilledLogicValue(_LogicValueEnum.x, width);
+        return _of(_LogicValueEnum.x, width);
       }
       return (_value == _LogicValueEnum.one &&
               other._value == _LogicValueEnum.one)
-          ? _FilledLogicValue(_LogicValueEnum.one, width)
+          ? _of(_LogicValueEnum.one, width)
           // Earlier branches handle all non-zero/invalid cases; this false arm
           // is a defensive fallback for future enum/logic changes.
           // coverage:ignore-start
-          : _FilledLogicValue(_LogicValueEnum.zero, width);
+          : _of(_LogicValueEnum.zero, width);
       // coverage:ignore-end
     } else if (_value == _LogicValueEnum.zero) {
-      return _FilledLogicValue(_LogicValueEnum.zero, width);
+      return _of(_LogicValueEnum.zero, width);
     } else if (!isValid) {
       if (other is _SmallLogicValue) {
         return other & _toSmallLogicValue();
@@ -221,12 +279,12 @@ class _FilledLogicValue extends LogicValue {
     if (other is _FilledLogicValue) {
       return (_value == _LogicValueEnum.one ||
               other._value == _LogicValueEnum.one)
-          ? _FilledLogicValue(_LogicValueEnum.one, width)
+          ? _of(_LogicValueEnum.one, width)
           : (isValid && other.isValid)
-              ? _FilledLogicValue(_LogicValueEnum.zero, width)
-              : _FilledLogicValue(_LogicValueEnum.x, width);
+              ? _of(_LogicValueEnum.zero, width)
+              : _of(_LogicValueEnum.x, width);
     } else if (_value == _LogicValueEnum.one) {
-      return _FilledLogicValue(_LogicValueEnum.one, width);
+      return _of(_LogicValueEnum.one, width);
     } else if (!isValid) {
       if (other is _SmallLogicValue) {
         return other | _toSmallLogicValue();
@@ -236,7 +294,7 @@ class _FilledLogicValue extends LogicValue {
       // With the current sealed representations, non-filled invalid operands
       // are always small or big values.
       // coverage:ignore-start
-      return _FilledLogicValue(_LogicValueEnum.x, width);
+      return _of(_LogicValueEnum.x, width);
       // coverage:ignore-end
     } else if (other is _SmallLogicValue) {
       // _value is 0
@@ -258,14 +316,14 @@ class _FilledLogicValue extends LogicValue {
   LogicValue _xor2(LogicValue other) {
     if (other is _FilledLogicValue) {
       if (!isValid || !other.isValid) {
-        return _FilledLogicValue(_LogicValueEnum.x, width);
+        return _of(_LogicValueEnum.x, width);
       }
       return ((_value == _LogicValueEnum.one) ^
               (other._value == _LogicValueEnum.one))
-          ? _FilledLogicValue(_LogicValueEnum.one, width)
-          : _FilledLogicValue(_LogicValueEnum.zero, width);
+          ? _of(_LogicValueEnum.one, width)
+          : _of(_LogicValueEnum.zero, width);
     } else if (!isValid) {
-      return _FilledLogicValue(_LogicValueEnum.x, width);
+      return _of(_LogicValueEnum.x, width);
     } else if (_value == _LogicValueEnum.zero) {
       if (other is _SmallLogicValue) {
         return LogicValue._smallLogicValueOrFilled(
@@ -304,7 +362,7 @@ class _FilledLogicValue extends LogicValue {
       } else if (other._value == _LogicValueEnum.z) {
         return this;
       } else {
-        return _FilledLogicValue(_LogicValueEnum.x, width);
+        return _of(_LogicValueEnum.x, width);
       }
     } else if (_value == _LogicValueEnum.z) {
       return other;
@@ -361,7 +419,7 @@ class _FilledLogicValue extends LogicValue {
 
     return [
       getRange(0, width - shamt),
-      _FilledLogicValue(_LogicValueEnum.zero, shamt),
+      _of(_LogicValueEnum.zero, shamt),
     ].concat();
   }
 
@@ -372,7 +430,7 @@ class _FilledLogicValue extends LogicValue {
     }
 
     return [
-      _FilledLogicValue(_LogicValueEnum.zero, shamt),
+      _of(_LogicValueEnum.zero, shamt),
       _getRange(shamt, width),
     ].concat();
   }

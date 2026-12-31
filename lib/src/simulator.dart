@@ -15,6 +15,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:logging/logging.dart';
+import 'package:meta/meta.dart';
 
 import 'package:rohd/rohd.dart';
 import 'package:rohd/src/utilities/settle_queue.dart';
@@ -141,6 +142,14 @@ abstract class Simulator {
   /// Gets the current [SimulatorPhase] of the [Simulator].
   static SimulatorPhase get phase => _phase;
   static SimulatorPhase _phase = SimulatorPhase.outOfTick;
+
+  /// Counts the [SimulatorPhase.clkStable] phases which have started, for
+  /// telling whether one has started since something was noted.
+  ///
+  /// This is never set back, even by [reset].
+  @internal
+  static int get clkStablePhasesStarted => _clkStablePhasesStarted;
+  static int _clkStablePhasesStarted = 0;
 
   /// Resets the entire [Simulator] back to its initial state.
   ///
@@ -407,6 +416,7 @@ abstract class Simulator {
   /// Executes the clkStable phase.
   static Future<void> _clkStable() async {
     _phase = SimulatorPhase.clkStable;
+    _clkStablePhasesStarted++;
 
     // Hold while the sequential blocks update, so that logic downstream of
     // several of them evaluates once.

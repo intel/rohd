@@ -29,6 +29,11 @@ class LogicNet extends Logic {
   LogicNet({super.name, super.width, super.naming})
       : super._(wire: _WireNet(width: width));
 
+  /// Always `null`, since the wire behind a net can change at any time, even
+  /// from reading part of it.
+  @override
+  SimulationWire? get simulationWire => null;
+
   /// Constructs a new [LogicNet] with some additional validation for ports of
   /// [Module]s.
   ///

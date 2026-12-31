@@ -45,6 +45,33 @@ class _BigLogicValue extends LogicValue {
   late final BigInt _value;
   late final BigInt _invalid;
 
+  @override
+  int get smallValueBits => _value.toUnsigned(INT_BITS).toInt();
+
+  @override
+  int get smallInvalidBits => _invalid.toUnsigned(INT_BITS).toInt();
+
+  @override
+  void wideBitsInto(Int64List words, int valueAt, int invalidAt) {
+    final count = (width + 63) >> 6;
+    var value = _value;
+    for (var i = 0; i < count; i++) {
+      words[valueAt + i] = value.toSigned(64).toInt();
+      value >>= 64;
+    }
+
+    var invalid = _invalid;
+    if (invalid.sign == 0) {
+      // the usual case, which needs nothing made
+      words.fillRange(invalidAt, invalidAt + count, 0);
+      return;
+    }
+    for (var i = 0; i < count; i++) {
+      words[invalidAt + i] = invalid.toSigned(64).toInt();
+      invalid >>= 64;
+    }
+  }
+
   BigInt get _mask => _maskOfWidth(width);
   static final Map<int, BigInt> _masksOfWidth = HashMap();
   static BigInt _maskOfWidth(int width) => _masksOfWidth[width] ??=

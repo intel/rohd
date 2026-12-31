@@ -339,6 +339,19 @@ class Logic {
   /// drivers.
   bool get isNet => false;
 
+  /// The wire which currently holds the value of this signal, for simulating
+  /// without going through this signal each time, or `null` if it has no
+  /// single wire which is certain to stay behind it.
+  ///
+  /// Connecting signals changes which wire is behind them, so this should only
+  /// be held for signals of a [Module] which has been built, after which no
+  /// such connection is allowed.
+  @internal
+  SimulationWire? get simulationWire {
+    _resolveDriver(this);
+    return SimulationWire._(_wire);
+  }
+
   /// All [Logic]s driving `this`, if any.
   ///
   /// For a simple [Logic], this will simply be an [Iterable] containing either
@@ -538,10 +551,22 @@ class Logic {
     _resolveDriver(other);
 
     _assertConnectable(other);
+    _assertNotBuilt(() => 'connecting $this to be driven by $other');
 
     _connect(other);
 
     other._registerConnection(this);
+  }
+
+  /// Throws if this signal belongs to a [Module] which has been built, since
+  /// [describe]d would change its design.
+  ///
+  /// Nets are exempt, since reading part of one changes what is behind it.
+  void _assertNotBuilt(String Function() describe) {
+    final module = _parentModule;
+    if (module != null && module.isDesignLocked && this is! LogicNet) {
+      throw ModuleAlreadyBuiltException(module, describe());
+    }
   }
 
   /// Handles the actual connection of this [Logic] to be driven by [other].
@@ -552,17 +577,44 @@ class Logic {
     _unassignable = true;
     _unassignableReasonBuilder = () => '$this is connected to $other.';
 
-    if (other is LogicNet || other._isSharedSlice) {
+    if (other is LogicNet || other._isSharedSlice || _drivesBuiltModule) {
       put(other.value);
-      other.glitch.listen((args) {
-        put(other.value);
-      });
+      other.glitch
+          .subscribe(_valueConnections[this] = _ValueConnection(other, this));
     } else {
       _updateWire(other._wire);
     }
     _srcConnection = other;
     _srcConnections.add(other);
   }
+
+  /// Whether this, which is outside of any [Module] which has been built,
+  /// drives a signal of one through connections which share its wire, as what
+  /// is passed to the constructor of a [Module] for one of its inputs does.
+  ///
+  /// Simulation of a built module holds on to the wires behind its signals, so
+  /// this must keep its wire, and what drives this must do so by value.
+  bool get _drivesBuiltModule =>
+      Module.isAnyDesignLocked && this is! LogicNet && _drivesBuiltOn(_wire);
+
+  /// Whether a signal driven by this which shares [wire] belongs to a [Module]
+  /// which has been built.
+  bool _drivesBuiltOn(_Wire wire) {
+    for (final driven in _dstConnections) {
+      if (driven is LogicNet || !identical(driven._wire, wire)) {
+        continue;
+      }
+      if ((driven._parentModule?.isDesignLocked ?? false) ||
+          driven._drivesBuiltOn(wire)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// The connection which drives a signal with the value of another, for
+  /// those which have one, so that it can be found when the design is built.
+  static final Expando<_ValueConnection> _valueConnections = Expando();
 
   /// Updates the current active [_Wire] for this [Logic] and also
   /// notifies all downstream [Logic]s of the new source [_Wire].
@@ -577,11 +629,14 @@ class Logic {
       return;
     }
 
+    // simulation of a built module holds on to the wires behind its signals
+    _assertNotBuilt(() => 'connecting a new driver upstream of $this');
+
     // first, propagate the new value (if it's different) downstream
-    _wire.put(newWire.value, signalName: name);
+    final oldWire = _wire..put(newWire.value, signalName: name);
 
     // then, replace the wire
-    _wire = newWire._adopt(_wire);
+    _wire = newWire._adopt(oldWire);
 
     // apply constraints if there are any
     final constrainedValue = _wire._applyValueConstraints(_wire.value);
@@ -596,7 +651,9 @@ class Logic {
         (connection) => connection._wire != _wire && connection is LogicNet,
       );
     } else {
-      toUpdateWire = dstConnections.where((element) => element is! LogicNet);
+      // not one driven by value, which keeps its own wire
+      toUpdateWire = dstConnections.where((element) =>
+          element is! LogicNet && identical(element._wire, oldWire));
     }
 
     for (final dstConnection in toUpdateWire) {

@@ -31,6 +31,12 @@ class _SmallLogicValue extends LogicValue {
   final int _value;
   final int _invalid;
 
+  @override
+  int get smallValueBits => _value;
+
+  @override
+  int get smallInvalidBits => _invalid;
+
   int get _mask => _maskOfWidth(width);
 
   /// The mask of each width from 0 to [INT_BITS], indexed by width.

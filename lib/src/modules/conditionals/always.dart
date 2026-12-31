@@ -21,6 +21,12 @@ abstract class Always extends Module with SystemVerilog {
       UnmodifiableListView<Conditional>(_conditionals);
   List<Conditional> _conditionals;
 
+  /// The [conditionals], without the view which keeps them from being
+  /// modified, for executing them. This must not be modified.
+  @protected
+  @internal
+  List<Conditional> get conditionalsToExecute => _conditionals;
+
   /// A mapping from internal receiver signals to designated [Module] outputs.
   @protected
   @internal
@@ -183,6 +189,14 @@ abstract class Always extends Module with SystemVerilog {
         parentConditional: null,
         parentAlways: this,
       );
+    }
+  }
+
+  @override
+  void bindSimulation() {
+    super.bindSimulation();
+    for (final conditional in conditionals) {
+      conditional.bindSimulation();
     }
   }
 

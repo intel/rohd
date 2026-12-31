@@ -30,6 +30,23 @@ void main() {
     expect(s.toSet(), {'b'});
   });
 
+  test('entry adds its element without affecting other elements', () {
+    final s = EpochSet<String>()..add('b');
+    final entry = s.entryFor('a');
+    expect(s.contains('a'), isFalse);
+    expect(s.length, 1);
+
+    expect(entry.add(), isTrue);
+    expect(entry.add(), isFalse);
+    expect(s.toSet(), {'a', 'b'});
+
+    s.clear();
+    expect(s.contains('a'), isFalse);
+    expect(entry.add(), isTrue);
+    expect(s.toList(), ['a']);
+    expect(identical(s.entryFor('a'), entry), isTrue);
+  });
+
   test('remove only affects current elements', () {
     final s = EpochSet<String>()
       ..add('a')

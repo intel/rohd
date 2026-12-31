@@ -7,7 +7,9 @@
 library;
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
@@ -18,6 +20,7 @@ import 'package:rohd/src/utilities/index_utilities.dart';
 import 'package:rohd/src/utilities/sanitizer.dart';
 import 'package:rohd/src/utilities/settle_queue.dart';
 import 'package:rohd/src/utilities/synchronous_propagator.dart';
+import 'package:rohd/src/utilities/web.dart';
 
 export 'logic_value_changed.dart';
 
@@ -25,6 +28,8 @@ part 'const.dart';
 part 'logic.dart';
 part 'wire.dart';
 part 'wire_net.dart';
+part 'simulation_kernel.dart';
+part 'wide_signals.dart';
 part 'logic_structure.dart';
 part 'payload_shape.dart';
 part 'base_logic_array.dart';

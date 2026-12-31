@@ -7,6 +7,8 @@
 // 2021 May 7
 // Author: Max Korbel <max.korbel@intel.com>
 
+import 'dart:math';
+
 import 'package:rohd/rohd.dart';
 import 'package:rohd/src/utilities/simcompare.dart';
 import 'package:test/test.dart';
@@ -1266,4 +1268,135 @@ void main() {
       expect(() => testLogic[10.05], throwsException);
     });
   });
+
+  group('built gates compute on bits as unbuilt gates do on values', () {
+    for (final width in [1, 7, 64, 65, 130, 200]) {
+      test('width $width', () async {
+        final builtInputs = [Logic(width: width), Logic(width: width), Logic()];
+        final unbuiltInputs = [
+          Logic(width: width),
+          Logic(width: width),
+          Logic()
+        ];
+        final built =
+            _BitsKernels(builtInputs[0], builtInputs[1], builtInputs[2]);
+        await built.build();
+        final unbuilt =
+            _BitsKernels(unbuiltInputs[0], unbuiltInputs[1], unbuiltInputs[2]);
+
+        final random = Random(width);
+        LogicValue next(int width) => switch (random.nextInt(4)) {
+              0 => LogicValue.filled(
+                  width,
+                  [
+                    LogicValue.zero,
+                    LogicValue.one,
+                    LogicValue.x
+                  ][random.nextInt(3)]),
+              1 => random.nextLogicValue(width: width),
+              _ =>
+                random.nextLogicValue(width: width, includeInvalidBits: true),
+            };
+
+        // every change of each output, as its listeners are told of it
+        final builtChanges = <String, List<String>>{};
+        final unbuiltChanges = <String, List<String>>{};
+        for (final name in built.outputs.keys) {
+          built.output(name).glitch.listen((change) =>
+              (builtChanges[name] ??= [])
+                  .add('${change.previousValue} to ${change.newValue}'));
+          unbuilt.output(name).glitch.listen((change) =>
+              (unbuiltChanges[name] ??= [])
+                  .add('${change.previousValue} to ${change.newValue}'));
+        }
+
+        for (var i = 0; i < 400; i++) {
+          final a = next(width);
+          final b = random.nextBool() ? a : next(width);
+          final values = [a, b, next(1)];
+          for (var j = 0; j < values.length; j++) {
+            builtInputs[j].put(values[j]);
+            unbuiltInputs[j].put(values[j]);
+          }
+
+          for (final name in built.outputs.keys) {
+            expect(built.output(name).value, unbuilt.output(name).value,
+                reason: '$name of $values');
+            expect(builtChanges[name], unbuiltChanges[name],
+                reason: 'changes of $name for $values');
+          }
+          builtChanges.clear();
+          unbuiltChanges.clear();
+        }
+      });
+    }
+  });
+
+  test('a loop through a built wide mux is contention, as when unbuilt',
+      () async {
+    final builtInputs = [Logic(), Logic(width: 70)];
+    final unbuiltInputs = [Logic(), Logic(width: 70)];
+    final built = _WideLoop(builtInputs[0], builtInputs[1]);
+    await built.build();
+    final unbuilt = _WideLoop(unbuiltInputs[0], unbuiltInputs[1]);
+
+    for (final (select, value) in [(0, 5), (1, 5), (0, 9), (1, 3), (0, 3)]) {
+      for (final inputs in [builtInputs, unbuiltInputs]) {
+        inputs[1].put(value);
+        inputs[0].put(select);
+      }
+      expect(built.output('looped').value, unbuilt.output('looped').value,
+          reason: 'select $select of $value');
+    }
+    expect(unbuilt.output('looped').value, LogicValue.filled(70, LogicValue.x));
+  });
+}
+
+/// A signal of more than 64 bits which a mux drives with its own inverse.
+class _WideLoop extends Module {
+  _WideLoop(Logic s, Logic a) : super(name: 'wide_loop') {
+    s = addInput('s', s);
+    a = addInput('a', a, width: a.width);
+    final looped = Logic(name: 'loop', width: a.width);
+    looped <= mux(s, ~looped, a);
+    addOutput('looped', width: a.width) <= looped;
+  }
+}
+
+/// Gates, and a block, whose evaluation once built is on the bits of values.
+class _BitsKernels extends Module {
+  _BitsKernels(Logic a, Logic b, Logic s) : super(name: 'bits_kernels') {
+    final width = a.width;
+    a = addInput('a', a, width: width);
+    b = addInput('b', b, width: width);
+    s = addInput('s', s);
+
+    addOutput('anded', width: width) <= a & b;
+    addOutput('ored', width: width) <= a | b;
+    addOutput('xored', width: width) <= a ^ b;
+    addOutput('inverted', width: width) <= ~a;
+    addOutput('equal') <= a.eq(b);
+    addOutput('unequal') <= a.neq(b);
+    addOutput('selected', width: width) <= mux(s, a, b);
+    addOutput('summed', width: width) <= a + b;
+    addOutput('top') <= a[width - 1];
+    addOutput('upper', width: width - width ~/ 2) <= a.getRange(width ~/ 2);
+    addOutput('reversed', width: width) <= a.reversed;
+    final joined = addOutput('joined', width: 2 * width + 1)
+      ..gets([a, s, b].concat());
+
+    // parts of what may be more than a word, within words and across them
+    addOutput('middle', width: width + 1) <=
+        joined.getRange(width ~/ 2, width ~/ 2 + width + 1);
+    final acrossFrom = max(0, width - 5);
+    final acrossTo = min(2 * width + 1, width + 6);
+    addOutput('across', width: acrossTo - acrossFrom) <=
+        joined.getRange(acrossFrom, acrossTo);
+    addOutput('rejoined', width: 3 * width + 1) <= [joined, a].concat();
+
+    final chosen = addOutput('chosen', width: width);
+    Combinational([
+      If(s, then: [chosen < a], orElse: [chosen < b]),
+    ]);
+  }
 }

@@ -10,7 +10,7 @@ toc: true
 
 1. Inputs and inOuts (from `input`, `addInput`, `inOut` or `addInOut` methods, or their array and match equivalents) return *internal* copies of ports that should be used inside a `Module`.  Signals should not be consumed directly from outside a `Module`.  Internal module logic should consume the internal versions.  Logic outside the `Module` can drive to (or receive from, in the case of inOut) that `Module` only through the external copies, i.e. arguments passed to `addInput`, `addInOut`, etc.
 2. Outputs (from `output` or `addOutput`, or their array and match equivalents) are the only way logic outside of a `Module` can consume signals from that `Module`.  There are no internal vs. external versions of `output`s, so they may be consumed inside of `Module`s as well.
-3. All logic must be defined *before* the call to `super.build()`.  Logic should not be further defined after build.
+3. All logic must be defined *before* the call to `super.build()`.  Logic should not be further defined after build.  The design of a built `Module` is fixed: adding a port to it, or connecting a new driver to one of its signals, throws a `ModuleAlreadyBuiltException`.  A different design needs to be constructed and built again.  Logic defined after build (e.g. in a testbench) may still read the signals of a built `Module`, and may drive the signals outside of it which were passed to it for its inputs.
 
 The reasons for these rules have to do with how ROHD is able to determine which logic and `Module`s exist within a given Module and how ROHD builds connectivity.  If these rules are not followed, generated outputs (including waveforms and SystemVerilog) may be unpredictable.
 

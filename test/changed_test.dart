@@ -55,6 +55,54 @@ void main() {
     expect(seen[40], [3, 2, 2, 7]);
   });
 
+  test('previous value outside of ticks is from the start of the last tick',
+      () async {
+    final signal = Logic(width: 4)..put(1);
+    expect(signal.previousValue, isNull);
+
+    // Changing before any tick does not give it one.
+    signal.put(2);
+    expect(signal.previousValue, isNull);
+
+    Simulator.registerAction(10, () {
+      signal
+        ..put(3)
+        ..put(4);
+      expect(signal.previousValue!.toInt(), 2);
+    });
+    Simulator.registerAction(20, () {});
+    await Simulator.run();
+    expect(signal.previousValue!.toInt(), 4);
+
+    // Between ticks, however many times it changes.
+    signal
+      ..put(5)
+      ..put(6);
+    expect(signal.previousValue!.toInt(), 4);
+
+    await Simulator.reset();
+    expect(signal.previousValue!.toInt(), 6);
+  });
+
+  test('a signal first watched after it changed in a tick reports the change',
+      () async {
+    final signal = Logic(width: 4)..put(1);
+    final seen = <List<int>>[];
+
+    Simulator.registerAction(10, () {
+      signal.put(2);
+      signal.changed.listen((event) =>
+          seen.add([event.previousValue.toInt(), event.newValue.toInt()]));
+    });
+    Simulator.registerAction(20, () => signal.put(3));
+    await Simulator.run();
+
+    expect(seen, [
+      [1, 2],
+      [2, 3]
+    ]);
+  });
+
   test('single changed multiple injections', () async {
     final a = Logic()..put(0);
 

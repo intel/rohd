@@ -14,9 +14,13 @@ import 'package:rohd/rohd.dart';
 import 'package:rohd/src/collections/epoch_set.dart';
 import 'package:rohd/src/collections/traverseable_collection.dart';
 import 'package:rohd/src/modules/conditionals/always.dart';
+import 'package:rohd/src/modules/conditionals/execution_plan.dart';
 import 'package:rohd/src/modules/conditionals/ssa.dart';
+import 'package:rohd/src/signals/signals.dart'
+    show KernelGate, KernelGates, SimulationKernel;
 import 'package:rohd/src/utilities/settle_queue.dart';
 import 'package:rohd/src/utilities/strongly_connected_components.dart';
+import 'package:rohd/src/utilities/synchronous_propagator.dart';
 
 /// Represents a block of combinational logic.
 ///
@@ -35,15 +39,21 @@ class Combinational extends Always implements Deferrable {
   /// through another [Combinational] instead executes immediately on every
   /// change.
   Combinational(super._conditionals, {super.name = 'combinational'}) {
-    _execute(); // for initial values
+    // One listener per input both re-executes this when the input changes and
+    // guards it against changing after it is read.
     for (final driver in assignedDriverToInputMap.keys) {
-      driver.glitch.listen((args) {
-        if (_isDeferred) {
-          _scheduleExecution();
-        } else {
-          _execute();
-        }
-      });
+      driver.glitch.subscribe(
+          _listeners[driver] = _CombinationalInput(this, reexecutes: true));
+    }
+    _execute(); // for initial values
+  }
+
+  /// Executes this, or schedules it to be executed, after an input changes.
+  void _inputChanged() {
+    if (_isDeferred) {
+      _scheduleExecution();
+    } else {
+      _execute();
     }
   }
 
@@ -55,7 +65,27 @@ class Combinational extends Always implements Deferrable {
   bool _isDeferred = false;
 
   /// Whether an execution is waiting in the [SettleQueue].
-  bool _isPending = false;
+  bool get _isPending {
+    final kernel = _kernel;
+    return kernel != null ? kernel.isBlockPending(_record) : _isPendingHere;
+  }
+
+  set _isPending(bool isPending) {
+    final kernel = _kernel;
+    if (kernel != null) {
+      kernel.setBlockPending(_record, isPending: isPending);
+    } else {
+      _isPendingHere = isPending;
+    }
+  }
+
+  bool _isPendingHere = false;
+
+  /// The kernel which keeps whether this is waiting or executing, in the
+  /// record [_record], once it tells the listeners to the inputs of this of
+  /// their changes, so that it can tell which changes they need not hear of.
+  SimulationKernel? _kernel;
+  int _record = -1;
 
   /// The [SettleQueue.drain] that [_drainExecutions] is counting.
   int _drainCounted = 0;
@@ -373,29 +403,76 @@ class Combinational extends Always implements Deferrable {
 
   /// Keeps track of whether this block is already mid-execution, in order to
   /// detect reentrance.
-  bool _isExecuting = false;
+  bool get _isExecuting {
+    final kernel = _kernel;
+    return kernel != null ? kernel.isBlockExecuting(_record) : _isExecutingHere;
+  }
+
+  set _isExecuting(bool isExecuting) {
+    final kernel = _kernel;
+    if (kernel != null) {
+      kernel.setBlockExecuting(_record, isExecuting: isExecuting);
+    } else {
+      _isExecutingHere = isExecuting;
+    }
+  }
+
+  bool _isExecutingHere = false;
 
   /// Keeps track of already-driven logics during [_execute].
   ///
   /// Must be cleared at the end of each [_execute].
-  final Set<Logic> _drivenLogics = EpochSet<Logic>();
+  final EpochSet<Logic> _drivenLogics = EpochSet<Logic>();
 
   /// Counts executions, so that a signal [_guard]ed in the current one can be
   /// told apart from one guarded in an earlier one.
   int _execution = 0;
 
-  /// The [_execution] in which each signal was last [_guard]ed.
+  /// The listener to each signal this reads, which notes the [_execution] in
+  /// which the signal was last [_guard]ed.
   ///
-  /// Each signal keeps one glitch listener from its first guard, rather than
-  /// subscribing and cancelling on every execution.
-  final Map<Logic, _GuardedSignal> _guardedSignals = HashMap();
+  /// Each signal keeps one listener, rather than subscribing and cancelling on
+  /// every execution.
+  final Map<Logic, _CombinationalInput> _listeners = HashMap();
 
   /// A function that sub-[Conditional]s should call to guard signals they
   /// are consuming.
   void _guard(Logic toGuard) {
-    (_guardedSignals[toGuard] ??= _GuardedSignal(this, toGuard)).execution =
-        _execution;
+    _guardFor(toGuard).execution = _execution;
   }
+
+  /// The listener to [signal], which guards it.
+  ///
+  /// A signal read by a [Conditional] which does not list it as a driver has
+  /// no listener yet, so it is given one which only guards it.
+  _CombinationalInput _guardFor(Logic signal) => _listeners[signal] ??=
+      signal.glitch.subscribe(_CombinationalInput(this, reexecutes: false))
+          as _CombinationalInput;
+
+  /// What executing this does, once it has been built.
+  ExecutionPlan? _plan;
+
+  @override
+  @internal
+  void bindSimulation() {
+    super.bindSimulation();
+
+    final builder =
+        ExecutionPlanBuilder(guardFor: _guardFor, drivenSet: _drivenLogics);
+    for (final conditional in conditionals) {
+      conditional.compileInto(builder);
+    }
+    _plan = builder.toPlan();
+    _alwaysDrivesAll =
+        _plan!.alwaysDriven == assignedReceiverToOutputMap.length;
+
+    // including those which only guard what the plan reads
+    _listeners.values.forEach(SimulationKernel.pend);
+  }
+
+  /// Whether however [_plan] runs, it drives every signal this could, so that
+  /// there is no need to look for those left undriven.
+  bool _alwaysDrivesAll = false;
 
   /// Performs the functional behavior of this block.
   void _execute() {
@@ -407,11 +484,31 @@ class Combinational extends Always implements Deferrable {
     }
 
     _isExecuting = true;
+    if (_execution == ReadGuard.lastExecution) {
+      // start counting again, with no signal read in any execution
+      _execution = 0;
+      for (final listener in _listeners.values) {
+        listener.execution = -1;
+      }
+    }
     _execution++;
 
-    for (final element in conditionals) {
-      // ignore: invalid_use_of_protected_member - special case, combo can call
-      element.execute(_drivenLogics, _guard);
+    final plan = _plan;
+    if (_alwaysDrivesAll) {
+      plan!.run(null, _guard, _execution);
+      _isExecuting = false;
+      return;
+    }
+
+    if (plan != null) {
+      plan.run(_drivenLogics, _guard, _execution);
+    } else {
+      // indexed, since this runs too often to make an iterator each time
+      final toExecute = conditionalsToExecute;
+      for (var i = 0; i < toExecute.length; i++) {
+        // ignore: invalid_use_of_protected_member - special case, combo can call
+        toExecute[i].execute(_drivenLogics, _guard);
+      }
     }
 
     // combinational must always drive all outputs or else you get X!
@@ -436,17 +533,54 @@ class Combinational extends Always implements Deferrable {
   String assignOperator() => '=';
 }
 
-/// A signal read by a [Combinational], which throws a
-/// [WriteAfterReadException] if it changes during the execution that read it.
-class _GuardedSignal {
-  /// The [Combinational._execution] in which the signal was last read.
-  int execution = -1;
+/// A listener to a signal read by a [Combinational].
+///
+/// While the block is executing, a change of the signal after it was read in
+/// that execution throws a [WriteAfterReadException], and any other change is
+/// ignored, since it is caused by the block itself. Otherwise, a change of an
+/// input re-executes the block.
+class _CombinationalInput extends SynchronousSubscription<LogicValueChanged>
+    with ReadGuard
+    implements KernelGate {
+  /// The block which reads the signal.
+  final Combinational _combinational;
 
-  _GuardedSignal(Combinational combinational, Logic signal) {
-    signal.glitch.listen((_) {
-      if (combinational._isExecuting && execution == combinational._execution) {
+  /// Whether a change of the signal re-executes the block, which it does for
+  /// the drivers of its conditionals.
+  final bool _reexecutes;
+
+  _CombinationalInput(this._combinational, {required bool reexecutes})
+      : _reexecutes = reexecutes,
+        super.direct();
+
+  @override
+  void describeTo(KernelGates gates) {
+    // the kernel tells this of a change only when what follows would do
+    // something, which it can tell from what the block keeps with it
+    final combinational = _combinational;
+    final kernel = combinational._kernel;
+    if (kernel == null) {
+      final isPending = combinational._isPending;
+      final isExecuting = combinational._isExecuting;
+      combinational
+        .._record = gates.block(-1, reexecutes: _reexecutes)
+        .._kernel = gates.kernel
+        .._isPending = isPending
+        .._isExecuting = isExecuting;
+    } else if (identical(kernel, gates.kernel)) {
+      gates.block(combinational._record, reexecutes: _reexecutes);
+    }
+  }
+
+  @override
+  void notify(LogicValueChanged args) {
+    final combinational = _combinational;
+    if (combinational._isExecuting) {
+      if (execution == combinational._execution) {
         throw WriteAfterReadException();
       }
-    });
+    } else if (_reexecutes) {
+      combinational._inputChanged();
+    }
   }
 }

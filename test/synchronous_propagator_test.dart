@@ -105,6 +105,52 @@ void main() {
     expect(other.emitter.hasListeners, isFalse);
   });
 
+  test('a listener added by the only listener is notified of the same event',
+      () {
+    propagator.emitter.listen((event) {
+      calls.add('a$event');
+      if (event == 1) {
+        propagator.emitter.listen(record('late'));
+      }
+    });
+
+    propagator
+      ..add(1)
+      ..add(2);
+
+    expect(calls, ['a1', 'late1', 'a2', 'late2']);
+  });
+
+  test('the only listener cancelling itself leaves nothing listening', () {
+    late final SynchronousSubscription<int> once;
+    once = propagator.emitter.listen((event) {
+      calls.add('once$event');
+      once.cancel();
+    });
+
+    propagator
+      ..add(1)
+      ..add(2);
+
+    expect(calls, ['once1']);
+    expect(propagator.emitter.hasListeners, isFalse);
+  });
+
+  test('a rebound listener is notified in its original position', () {
+    propagator.emitter.listen(record('a'));
+    final middle = propagator.emitter.listen(record('b'));
+    propagator.emitter.listen(record('c'));
+    final alone = SynchronousPropagator<int>();
+    final only = alone.emitter.listen(record('x'));
+
+    middle.rebind(record('B'));
+    only.rebind(record('X'));
+    propagator.add(1);
+    alone.add(2);
+
+    expect(calls, ['a1', 'B1', 'c1', 'X2']);
+  });
+
   group('SynchronousPropagator', () {
     test('reports active emission and rejects reentrant adds when configured',
         () {

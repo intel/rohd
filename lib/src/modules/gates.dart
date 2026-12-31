@@ -9,11 +9,42 @@
 
 import 'package:meta/meta.dart';
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/modules/evaluated_directly.dart';
 import 'package:rohd/src/modules/operation_utils.dart';
 import 'package:rohd/src/signals/logic_structure_signature.dart';
+import 'package:rohd/src/signals/signals.dart'
+    show KernelGate, KernelGates, SimulationWire;
+import 'package:rohd/src/utilities/synchronous_propagator.dart';
+import 'package:rohd/src/utilities/web.dart';
+
+// The operations of gates are functions declared once, rather than closures,
+// so that every gate of a kind shares one object for its operation instead of
+// each having its own, which simulating would reach on every evaluation.
+
+LogicValue _invert(LogicValue a) => ~a;
+LogicValue _andReduce(LogicValue a) => a.and();
+LogicValue _orReduce(LogicValue a) => a.or();
+LogicValue _xorReduce(LogicValue a) => a.xor();
+LogicValue _and(LogicValue a, LogicValue b) => a & b;
+LogicValue _or(LogicValue a, LogicValue b) => a | b;
+LogicValue _xor(LogicValue a, LogicValue b) => a ^ b;
+LogicValue _power(LogicValue a, LogicValue b) => a.pow(b);
+LogicValue _subtract(LogicValue a, LogicValue b) => a - b;
+LogicValue _multiply(LogicValue a, LogicValue b) => a * b;
+LogicValue _divide(LogicValue a, LogicValue b) => a / b;
+LogicValue _modulo(LogicValue a, LogicValue b) => a % b;
+LogicValue _equals(LogicValue a, LogicValue b) => a.eq(b);
+LogicValue _notEquals(LogicValue a, LogicValue b) => a.neq(b);
+LogicValue _lessThan(LogicValue a, LogicValue b) => a < b;
+LogicValue _greaterThan(LogicValue a, LogicValue b) => a > b;
+LogicValue _lessThanOrEqual(LogicValue a, LogicValue b) => a <= b;
+LogicValue _greaterThanOrEqual(LogicValue a, LogicValue b) => a >= b;
+LogicValue _shiftRight(LogicValue a, LogicValue b) => a >>> b;
+LogicValue _shiftRightArithmetic(LogicValue a, LogicValue b) => a >> b;
+LogicValue _shiftLeft(LogicValue a, LogicValue b) => a << b;
 
 /// A gate [Module] that performs bit-wise inversion.
-class NotGate extends Module with InlineSystemVerilog {
+class NotGate extends Module with InlineSystemVerilog, EvaluatedDirectly {
   /// Name for the input of this inverter.
   late final String _inName;
 
@@ -43,7 +74,7 @@ class NotGate extends Module with InlineSystemVerilog {
   /// Performs setup steps for custom functional behavior.
   void _setup() {
     _execute(); // for initial values
-    _in.glitch.listen((args) {
+    evaluateOnChange(_in, (args) {
       _execute();
     });
   }
@@ -51,6 +82,23 @@ class NotGate extends Module with InlineSystemVerilog {
   /// Executes the functional behavior of this gate.
   void _execute() {
     out.put(~_in.value);
+  }
+
+  @override
+  List<SynchronousSubscription<LogicValueChanged>>? directListeners(int count) {
+    final in_ = _in.simulationWire;
+    final out = this.out.simulationWire;
+    if (in_ == null || out == null) {
+      return null;
+    }
+    final onBits = in_.holdsBits && out.holdsBits && in_.width == out.width;
+    return [
+      for (var i = 0; i < count; i++)
+        if (onBits)
+          InvertBitsListener(in_, out)
+        else
+          UnaryGateListener(in_, out, _invert)
+    ];
   }
 
   @override
@@ -65,7 +113,8 @@ class NotGate extends Module with InlineSystemVerilog {
 /// A generic unary gate [Module].
 ///
 /// It always takes one input, and the output width is always 1.
-class _OneInputUnaryGate extends Module with InlineSystemVerilog {
+class _OneInputUnaryGate extends Module
+    with InlineSystemVerilog, EvaluatedDirectly {
   /// Name for the input port of this module.
   late final String _inName;
 
@@ -100,7 +149,7 @@ class _OneInputUnaryGate extends Module with InlineSystemVerilog {
   /// Performs setup steps for custom functional behavior.
   void _setup() {
     _execute(); // for initial values
-    _in.glitch.listen((args) {
+    evaluateOnChange(_in, (args) {
       _execute();
     });
   }
@@ -108,6 +157,16 @@ class _OneInputUnaryGate extends Module with InlineSystemVerilog {
   /// Executes the functional behavior of this gate.
   void _execute() {
     out.put(_op(_in.value));
+  }
+
+  @override
+  List<SynchronousSubscription<LogicValueChanged>>? directListeners(int count) {
+    final in_ = _in.simulationWire;
+    final out = this.out.simulationWire;
+    if (in_ == null || out == null) {
+      return null;
+    }
+    return [for (var i = 0; i < count; i++) UnaryGateListener(in_, out, _op)];
   }
 
   @override
@@ -124,7 +183,8 @@ class _OneInputUnaryGate extends Module with InlineSystemVerilog {
 ///
 /// It always takes two inputs and has one output.  All ports have the
 /// same width.
-abstract class _TwoInputBitwiseGate extends Module with InlineSystemVerilog {
+abstract class _TwoInputBitwiseGate extends Module
+    with InlineSystemVerilog, EvaluatedDirectly {
   /// Name for a first input port of this module.
   late final String _in0Name;
 
@@ -210,10 +270,10 @@ abstract class _TwoInputBitwiseGate extends Module with InlineSystemVerilog {
   /// Performs setup steps for custom functional behavior.
   void _setup() {
     _execute(); // for initial values
-    _in0.glitch.listen((args) {
+    evaluateOnChange(_in0, (args) {
       _execute();
     });
-    _in1.glitch.listen((args) {
+    evaluateOnChange(_in1, (args) {
       _execute();
     });
   }
@@ -221,6 +281,37 @@ abstract class _TwoInputBitwiseGate extends Module with InlineSystemVerilog {
   /// Executes the functional behavior of this gate.
   void _execute() {
     out.put(_op(_in0.value, _in1.value));
+  }
+
+  @override
+  List<SynchronousSubscription<LogicValueChanged>>? directListeners(int count) {
+    final in0 = _in0.simulationWire;
+    final in1 = _in1.simulationWire;
+    final out = this.out.simulationWire;
+    if (in0 == null || in1 == null || out == null) {
+      return null;
+    }
+
+    final operation = identical(_op, _and)
+        ? BitwiseOperation.and
+        : identical(_op, _or)
+            ? BitwiseOperation.or
+            : identical(_op, _xor)
+                ? BitwiseOperation.xor
+                : null;
+    final onBits = operation != null &&
+        in0.holdsBits &&
+        in1.holdsBits &&
+        out.holdsBits &&
+        in0.width == out.width &&
+        in1.width == out.width;
+    return [
+      for (var i = 0; i < count; i++)
+        if (onBits)
+          BitwiseBitsListener(in0, in1, out, operation)
+        else
+          BinaryGateListener(in0, in1, out, _op)
+    ];
   }
 
   @override
@@ -240,7 +331,8 @@ abstract class _TwoInputBitwiseGate extends Module with InlineSystemVerilog {
 /// A generic two-input comparison gate [Module].
 ///
 /// It always takes two inputs of the same width and has one 1-bit output.
-abstract class _TwoInputComparisonGate extends Module with InlineSystemVerilog {
+abstract class _TwoInputComparisonGate extends Module
+    with InlineSystemVerilog, EvaluatedDirectly {
   /// Name for a first input port of this module.
   late final String _in0Name;
 
@@ -300,10 +392,10 @@ abstract class _TwoInputComparisonGate extends Module with InlineSystemVerilog {
   /// Performs setup steps for custom functional behavior.
   void _setup() {
     _execute(); // for initial values
-    _in0.glitch.listen((args) {
+    evaluateOnChange(_in0, (args) {
       _execute();
     });
-    _in1.glitch.listen((args) {
+    evaluateOnChange(_in1, (args) {
       _execute();
     });
   }
@@ -311,6 +403,30 @@ abstract class _TwoInputComparisonGate extends Module with InlineSystemVerilog {
   /// Executes the functional behavior of this gate.
   void _execute() {
     out.put(_op(_in0.value, _in1.value));
+  }
+
+  @override
+  List<SynchronousSubscription<LogicValueChanged>>? directListeners(int count) {
+    final in0 = _in0.simulationWire;
+    final in1 = _in1.simulationWire;
+    final out = this.out.simulationWire;
+    if (in0 == null || in1 == null || out == null) {
+      return null;
+    }
+
+    final isEquals = identical(_op, _equals);
+    final onBits = (isEquals || identical(_op, _notEquals)) &&
+        in0.holdsBits &&
+        in1.holdsBits &&
+        out.holdsBits &&
+        in0.width == in1.width;
+    return [
+      for (var i = 0; i < count; i++)
+        if (onBits)
+          EqualityBitsListener(in0, in1, out, _op, equal: isEquals)
+        else
+          BinaryGateListener(in0, in1, out, _op)
+    ];
   }
 
   @override
@@ -327,7 +443,8 @@ abstract class _TwoInputComparisonGate extends Module with InlineSystemVerilog {
 ///
 /// It always takes two inputs and has one output of equal width to the primary
 /// of the input.
-abstract class _ShiftGate extends Module with InlineSystemVerilog {
+abstract class _ShiftGate extends Module
+    with InlineSystemVerilog, EvaluatedDirectly {
   /// Name for the main input port of this module.
   late final String _inName;
 
@@ -474,10 +591,10 @@ abstract class _ShiftGate extends Module with InlineSystemVerilog {
   /// Performs setup steps for custom functional behavior.
   void _setup() {
     _execute(); // for initial values
-    _in.glitch.listen((args) {
+    evaluateOnChange(_in, (args) {
       _execute();
     });
-    _shiftAmount.glitch.listen((args) {
+    evaluateOnChange(_shiftAmount, (args) {
       _execute();
     });
   }
@@ -485,6 +602,20 @@ abstract class _ShiftGate extends Module with InlineSystemVerilog {
   /// Executes the functional behavior of this gate.
   void _execute() {
     out.put(_op(_in.value, _shiftAmount.value));
+  }
+
+  @override
+  List<SynchronousSubscription<LogicValueChanged>>? directListeners(int count) {
+    final in_ = _in.simulationWire;
+    final shiftAmount = _shiftAmount.simulationWire;
+    final out = this.out.simulationWire;
+    if (in_ == null || shiftAmount == null || out == null) {
+      return null;
+    }
+    return [
+      for (var i = 0; i < count; i++)
+        BinaryGateListener(in_, shiftAmount, out, _op)
+    ];
   }
 
   @override
@@ -510,21 +641,21 @@ abstract class _ShiftGate extends Module with InlineSystemVerilog {
 class And2Gate extends _TwoInputBitwiseGate {
   /// Calculates the AND of [in0] and [in1].
   And2Gate(Logic in0, Logic in1, {super.name = 'and'})
-      : super((a, b) => a & b, '&', in0, in1);
+      : super(_and, '&', in0, in1);
 }
 
 /// A two-input OR gate.
 class Or2Gate extends _TwoInputBitwiseGate {
   /// Calculates the OR of [in0] and [in1].
   Or2Gate(Logic in0, Logic in1, {super.name = 'or'})
-      : super((a, b) => a | b, '|', in0, in1);
+      : super(_or, '|', in0, in1);
 }
 
 /// A two-input XOR gate.
 class Xor2Gate extends _TwoInputBitwiseGate {
   /// Calculates the XOR of [in0] and [in1].
   Xor2Gate(Logic in0, Logic in1, {super.name = 'xor'})
-      : super((a, b) => a ^ b, '^', in0, in1);
+      : super(_xor, '^', in0, in1);
 }
 
 /// A two-input power module.
@@ -534,11 +665,11 @@ class Power extends _TwoInputBitwiseGate {
   /// [in1] can be either a [Logic] or a constant be processable by
   /// [LogicValue.of].
   Power(Logic in0, dynamic in1, {super.name = 'power'})
-      : super((a, b) => a.pow(b), '**', in0, in1, makeSelfDetermined: true);
+      : super(_power, '**', in0, in1, makeSelfDetermined: true);
 }
 
 /// A two-input addition module.
-class Add extends Module with SystemVerilog {
+class Add extends Module with SystemVerilog, EvaluatedDirectly {
   /// Name for a first input port of this module.
   late final String _in0Name;
 
@@ -599,10 +730,10 @@ class Add extends Module with SystemVerilog {
   /// Performs setup steps for custom functional behavior.
   void _setup() {
     _execute(); // for initial values
-    _in0.glitch.listen((args) {
+    evaluateOnChange(_in0, (args) {
       _execute();
     });
-    _in1.glitch.listen((args) {
+    evaluateOnChange(_in1, (args) {
       _execute();
     });
   }
@@ -616,6 +747,20 @@ class Add extends Module with SystemVerilog {
 
     sum.put(fullSum.getRange(0, width));
     carry.put(fullSum[width]);
+  }
+
+  @override
+  List<SynchronousSubscription<LogicValueChanged>>? directListeners(int count) {
+    final in0 = _in0.simulationWire;
+    final in1 = _in1.simulationWire;
+    final sum = this.sum.simulationWire;
+    final carry = this.carry.simulationWire;
+    if (in0 == null || in1 == null || sum == null || carry == null) {
+      return null;
+    }
+    return [
+      for (var i = 0; i < count; i++) _AddListener(in0, in1, sum, carry, width)
+    ];
   }
 
   @override
@@ -640,6 +785,58 @@ class Add extends Module with SystemVerilog {
   }
 }
 
+/// A listener to an input of an [Add], which drives its sum and carry,
+/// computed on the bits of the values when all of its wires hold them.
+final class _AddListener extends SynchronousSubscription<LogicValueChanged>
+    implements KernelGate {
+  final SimulationWire _in0;
+  final SimulationWire _in1;
+  final SimulationWire _sum;
+  final SimulationWire _carry;
+  final int _width;
+
+  /// Whether the sum and carry can be computed on bits, which needs room in
+  /// an `int` for the carry.
+  final bool _onBits;
+
+  /// The bits within [_width].
+  final int _mask;
+
+  _AddListener(this._in0, this._in1, this._sum, this._carry, this._width)
+      : _onBits = _in0.holdsBits &&
+            _in1.holdsBits &&
+            _sum.holdsBits &&
+            _carry.holdsBits &&
+            _width < INT_BITS,
+        _mask = _width < INT_BITS ? LogicValue.smallMask(_width) : 0,
+        super.direct();
+
+  @override
+  void describeTo(KernelGates gates) {
+    if (_onBits) {
+      gates.add(_in0, _in1, _sum, _carry, _width);
+    }
+  }
+
+  @override
+  void notify(LogicValueChanged args) {
+    if (!_onBits) {
+      final fullSum =
+          _in0.value.zeroExtend(_width + 1) + _in1.value.zeroExtend(_width + 1);
+      _sum.drive(fullSum.getRange(0, _width));
+      _carry.drive(fullSum[_width]);
+    } else if ((_in0.invalidBits | _in1.invalidBits) != 0) {
+      // any unknown bit makes the whole sum unknown
+      _sum.driveBits(0, _mask);
+      _carry.driveBits(0, 1);
+    } else {
+      final fullSum = _in0.bits + _in1.bits;
+      _sum.driveBits(fullSum & _mask, 0);
+      _carry.driveBits((fullSum >>> _width) & 1, 0);
+    }
+  }
+}
+
 /// A two-input subtraction module.
 class Subtract extends _TwoInputBitwiseGate {
   /// Calculates the difference between [in0] and [in1].
@@ -647,7 +844,7 @@ class Subtract extends _TwoInputBitwiseGate {
   /// [in1] can be either a [Logic] or a constant be processable by
   /// [LogicValue.of].
   Subtract(Logic in0, dynamic in1, {super.name = 'subtract'})
-      : super((a, b) => a - b, '-', in0, in1);
+      : super(_subtract, '-', in0, in1);
 }
 
 /// A two-input multiplication module.
@@ -657,7 +854,7 @@ class Multiply extends _TwoInputBitwiseGate {
   /// [in1] can be either a [Logic] or a constant be processable by
   /// [LogicValue.of].
   Multiply(Logic in0, dynamic in1, {super.name = 'multiply'})
-      : super((a, b) => a * b, '*', in0, in1, makeSelfDetermined: true);
+      : super(_multiply, '*', in0, in1, makeSelfDetermined: true);
 }
 
 /// A two-input division module.
@@ -667,7 +864,7 @@ class Divide extends _TwoInputBitwiseGate {
   /// [in1] can be either a [Logic] or a constant be processable by
   /// [LogicValue.of].
   Divide(Logic in0, dynamic in1, {super.name = 'divide'})
-      : super((a, b) => a / b, '/', in0, in1);
+      : super(_divide, '/', in0, in1);
 }
 
 /// A two-input modulo module.
@@ -677,7 +874,7 @@ class Modulo extends _TwoInputBitwiseGate {
   /// [in1] can be either a [Logic] or a constant be processable by
   /// [LogicValue.of].
   Modulo(Logic in0, dynamic in1, {super.name = 'modulo'})
-      : super((a, b) => a % b, '%', in0, in1);
+      : super(_modulo, '%', in0, in1);
 }
 
 /// A two-input equality comparison module.
@@ -687,7 +884,7 @@ class Equals extends _TwoInputComparisonGate {
   /// [in1] can be either a [Logic] or a constant be processable by
   /// [LogicValue.of].
   Equals(Logic in0, dynamic in1, {super.name = 'equals'})
-      : super((a, b) => a.eq(b), '==', in0, in1);
+      : super(_equals, '==', in0, in1);
 }
 
 /// A two-input inequality comparison module.
@@ -697,7 +894,7 @@ class NotEquals extends _TwoInputComparisonGate {
   /// [in1] can be either a [Logic] or a constant be processable by
   /// [LogicValue.of].
   NotEquals(Logic in0, dynamic in1, {super.name = 'notEquals'})
-      : super((a, b) => a.neq(b), '!=', in0, in1);
+      : super(_notEquals, '!=', in0, in1);
 }
 
 /// A two-input comparison module for less-than.
@@ -707,7 +904,7 @@ class LessThan extends _TwoInputComparisonGate {
   /// [in1] can be either a [Logic] or a constant be processable by
   /// [LogicValue.of].
   LessThan(Logic in0, dynamic in1, {super.name = 'lessthan'})
-      : super((a, b) => a < b, '<', in0, in1);
+      : super(_lessThan, '<', in0, in1);
 }
 
 /// A two-input comparison module for greater-than.
@@ -717,7 +914,7 @@ class GreaterThan extends _TwoInputComparisonGate {
   /// [in1] can be either a [Logic] or a constant be processable by
   /// [LogicValue.of].
   GreaterThan(Logic in0, dynamic in1, {super.name = 'greaterThan'})
-      : super((a, b) => a > b, '>', in0, in1);
+      : super(_greaterThan, '>', in0, in1);
 }
 
 /// A two-input comparison module for less-than-or-equal-to.
@@ -727,7 +924,7 @@ class LessThanOrEqual extends _TwoInputComparisonGate {
   /// [in1] can be either a [Logic] or a constant be processable by
   /// [LogicValue.of].
   LessThanOrEqual(Logic in0, dynamic in1, {super.name = 'lessThanOrEqual'})
-      : super((a, b) => a <= b, '<=', in0, in1);
+      : super(_lessThanOrEqual, '<=', in0, in1);
 }
 
 /// A two-input comparison module for greater-than-or-equal-to.
@@ -740,25 +937,25 @@ class GreaterThanOrEqual extends _TwoInputComparisonGate {
     Logic in0,
     dynamic in1, {
     super.name = 'greaterThanOrEqual',
-  }) : super((a, b) => a >= b, '>=', in0, in1);
+  }) : super(_greaterThanOrEqual, '>=', in0, in1);
 }
 
 /// A unary AND gate.
 class AndUnary extends _OneInputUnaryGate {
   /// Calculates whether all bits of [in_] are high.
-  AndUnary(Logic in_, {super.name = 'uand'}) : super((a) => a.and(), '&', in_);
+  AndUnary(Logic in_, {super.name = 'uand'}) : super(_andReduce, '&', in_);
 }
 
 /// A unary OR gate.
 class OrUnary extends _OneInputUnaryGate {
   /// Calculates whether any bits of [in_] are high.
-  OrUnary(Logic in_, {super.name = 'uor'}) : super((a) => a.or(), '|', in_);
+  OrUnary(Logic in_, {super.name = 'uor'}) : super(_orReduce, '|', in_);
 }
 
 /// A unary XOR gate.
 class XorUnary extends _OneInputUnaryGate {
   /// Calculates the parity of the bits of [in_].
-  XorUnary(Logic in_, {super.name = 'uxor'}) : super((a) => a.xor(), '^', in_);
+  XorUnary(Logic in_, {super.name = 'uxor'}) : super(_xorReduce, '^', in_);
 }
 
 /// A logical right-shift module.
@@ -773,7 +970,7 @@ class RShift extends _ShiftGate {
   /// [LogicValue.of].
   RShift(Logic in_, dynamic shiftAmount, {super.name = 'rshift'})
       : // Note: >>> vs >> is backwards for SystemVerilog and Dart
-        super((a, shamt) => a >>> shamt, '>>', in_, shiftAmount);
+        super(_shiftRight, '>>', in_, shiftAmount);
 
   @override
   void _netSetup(LogicNet internalOut) {
@@ -795,7 +992,7 @@ class ARShift extends _ShiftGate {
   /// [LogicValue.of].
   ARShift(Logic in_, dynamic shiftAmount, {super.name = 'arshift'})
       : // Note: >>> vs >> is backwards for SystemVerilog and Dart
-        super((a, shamt) => a >> shamt, '>>>', in_, shiftAmount, signed: true);
+        super(_shiftRightArithmetic, '>>>', in_, shiftAmount, signed: true);
 
   @override
   void _netSetup(LogicNet internalOut) {
@@ -816,7 +1013,7 @@ class LShift extends _ShiftGate {
   /// [LogicValue.of].
   LShift(Logic in_, dynamic shiftAmount, {super.name = 'lshift'})
       : super(
-          (a, shamt) => a << shamt,
+          _shiftLeft,
           '<<',
           in_,
           shiftAmount,
@@ -950,7 +1147,7 @@ abstract class Mux<LogicType extends Logic> extends Module {
 
 /// A scalar inline implementation of [Mux].
 class _ScalarMux<LogicType extends Logic> extends Mux<LogicType>
-    with InlineSystemVerilog {
+    with InlineSystemVerilog, EvaluatedDirectly {
   /// Name for the control signal of this mux.
   late final String _controlName;
 
@@ -1015,15 +1212,27 @@ class _ScalarMux<LogicType extends Logic> extends Mux<LogicType>
   void _setup() {
     _execute(); // for initial values
 
-    _d0.glitch.listen((args) {
+    evaluateOnChange(_d0, (args) {
       _execute();
     });
-    _d1.glitch.listen((args) {
+    evaluateOnChange(_d1, (args) {
       _execute();
     });
-    _control.glitch.listen((args) {
+    evaluateOnChange(_control, (args) {
       _execute();
     });
+  }
+
+  @override
+  List<SynchronousSubscription<LogicValueChanged>>? directListeners(int count) {
+    final control = _control.simulationWire;
+    final d0 = _d0.simulationWire;
+    final d1 = _d1.simulationWire;
+    final out = this.out.simulationWire;
+    if (control == null || d0 == null || d1 == null || out == null) {
+      return null;
+    }
+    return [for (var i = 0; i < count; i++) _MuxListener(control, d0, d1, out)];
   }
 
   /// Executes the functional behavior of the mux.
@@ -1045,6 +1254,44 @@ class _ScalarMux<LogicType extends Logic> extends Mux<LogicType>
     final d1 = inputs[_d1Name]!;
     final control = inputs[_controlName]!;
     return '$control ? $d1 : $d0';
+  }
+}
+
+/// A listener to an input of a [_ScalarMux], which drives [_out] with the
+/// selected input.
+final class _MuxListener extends SynchronousSubscription<LogicValueChanged>
+    implements KernelGate {
+  final SimulationWire _control;
+  final SimulationWire _d0;
+  final SimulationWire _d1;
+  final SimulationWire _out;
+
+  _MuxListener(this._control, this._d0, this._d1, this._out) : super.direct();
+
+  @override
+  void describeTo(KernelGates gates) => gates.mux(_control, _d0, _d1, _out);
+
+  @override
+  void notify(LogicValueChanged args) {
+    final control = _control;
+    if (control.holdsBits && control.width == 1) {
+      if (control.invalidBits == 0) {
+        // the control is a single valid bit
+        _out.driveFrom(control.bits == 0 ? _d0 : _d1);
+      } else {
+        _out.drive(_mergeUnknownMuxControl(_d0.value, _d1.value));
+      }
+      return;
+    }
+
+    final select = control.value;
+    if (!select.isValid) {
+      _out.drive(_mergeUnknownMuxControl(_d0.value, _d1.value));
+    } else if (select == LogicValue.zero) {
+      _out.drive(_d0.value);
+    } else if (select == LogicValue.one) {
+      _out.drive(_d1.value);
+    }
   }
 }
 
@@ -1097,7 +1344,7 @@ class _DomainMux<LogicType extends Logic> extends Mux<LogicType> {
 /// A two-input bit index gate [Module].
 ///
 /// It always takes two inputs and has one output of width 1.
-class IndexGate extends Module with InlineSystemVerilog {
+class IndexGate extends Module with InlineSystemVerilog, EvaluatedDirectly {
   late final String _originalName;
   late final String _indexName;
   late final String _selectionName;
@@ -1137,12 +1384,32 @@ class IndexGate extends Module with InlineSystemVerilog {
   /// Performs setup steps for custom functional behavior.
   void _setup() {
     _execute(); // for initial values
-    _original.glitch.listen((args) {
+    evaluateOnChange(_original, (args) {
       _execute();
     });
-    _index.glitch.listen((args) {
+    evaluateOnChange(_index, (args) {
       _execute();
     });
+  }
+
+  @override
+  void Function(LogicValueChanged change)? directEvaluator() {
+    final original = _original.simulationWire;
+    final index = _index.simulationWire;
+    final selection = this.selection.simulationWire;
+    final width = _original.width;
+    if (original == null || index == null || selection == null) {
+      return null;
+    }
+    return (change) {
+      final indexValue = index.value;
+      if (indexValue.isValid && indexValue.toInt() < width) {
+        final at = indexValue.toInt();
+        selection.drive(original.value.getRange(at, at + 1));
+      } else {
+        selection.drive(LogicValue.x);
+      }
+    };
   }
 
   /// Executes the functional behavior of this gate.
@@ -1179,7 +1446,7 @@ class IndexGate extends Module with InlineSystemVerilog {
 /// Note that many simulators do not support the SystemVerilog generated by this
 /// module when it operates on [LogicNet]s. The default [Logic.replicate]
 /// function will instead use concatenation to accomplish equivalent behavior.
-class ReplicationOp extends Module with InlineSystemVerilog {
+class ReplicationOp extends Module with InlineSystemVerilog, EvaluatedDirectly {
   /// Input name.
   final String _inputName;
 
@@ -1247,9 +1514,20 @@ class ReplicationOp extends Module with InlineSystemVerilog {
   /// Performs setup steps for custom functional behavior.
   void _setup() {
     _execute(); // for initial values
-    _input.glitch.listen((args) {
+    evaluateOnChange(_input, (args) {
       _execute();
     });
+  }
+
+  @override
+  void Function(LogicValueChanged change)? directEvaluator() {
+    final input = _input.simulationWire;
+    final replicated = this.replicated.simulationWire;
+    final multiplier = _multiplier;
+    if (input == null || replicated == null) {
+      return null;
+    }
+    return (change) => replicated.drive(input.value.replicate(multiplier));
   }
 
   /// Executes the functional behavior of this gate.

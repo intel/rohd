@@ -167,6 +167,26 @@ class ExternallyClockedSeq extends Module {
   }
 }
 
+/// A flop for each of the clocks, of an input of its own, which the reset
+/// triggers too if there is one.
+class FlopPerClock extends Module {
+  FlopPerClock(List<Logic> clocks, List<Logic> data, {Logic? reset}) {
+    if (reset != null) {
+      reset = addInput('reset', reset);
+    }
+    for (var i = 0; i < clocks.length; i++) {
+      final clk = addInput('clk$i', clocks[i]);
+      final d = addInput('d$i', data[i]);
+      final q = addOutput('q$i');
+      if (reset == null) {
+        Sequential(clk, [q < d]);
+      } else {
+        Sequential.multi([clk, reset], [q < d]);
+      }
+    }
+  }
+}
+
 class StateErrorConditional extends Conditional {
   @override
   final List<Conditional> conditionals = const [];
@@ -407,5 +427,136 @@ void main() {
     Simulator.registerAction(30, () => expect(b.value, LogicValue.x));
 
     await Simulator.run();
+  });
+
+  test('invalid trigger causes x prop on the other edge of a valid trigger',
+      () async {
+    final c1 = Logic()..put(1);
+    final c2 = Logic()..put(LogicValue.x);
+
+    final a = Logic()..put(1);
+    final b = Logic();
+
+    Sequential.multi([c1, c2], [b < a]);
+
+    Simulator.registerAction(10, () => expect(b.value, LogicValue.z));
+
+    Simulator.registerAction(20, () => c1.put(0));
+
+    Simulator.registerAction(30, () => expect(b.value, LogicValue.x));
+
+    await Simulator.run();
+  });
+
+  test('trigger which falls and rises within a tick is not an edge', () async {
+    final clk = Logic()..put(0);
+
+    final a = Logic()..put(1);
+    final b = Logic();
+
+    Sequential(clk, [b < a]);
+
+    Simulator.registerAction(10, () => clk.put(1));
+    Simulator.registerAction(20, () {
+      expect(b.value, LogicValue.one);
+      a.put(0);
+    });
+
+    Simulator.registerAction(30, () {
+      clk
+        ..put(0)
+        ..put(1);
+    });
+    Simulator.registerAction(40, () => expect(b.value, LogicValue.one));
+
+    Simulator.registerAction(50, () => clk.put(0));
+    Simulator.registerAction(60, () => clk.put(1));
+    Simulator.registerAction(70, () => expect(b.value, LogicValue.zero));
+
+    await Simulator.run();
+  });
+
+  group('input changed by a tick begun as another completes', () {
+    // A test which waits for an edge continues while those listening for the
+    // tick to complete are being told, so a tick it begins there has its
+    // changes noted before the tick of the edge is over with. The change is
+    // not to be taken as within the tick of the next edge, which would make
+    // what is sampled unknown.
+
+    Future<void> changeAndTick(Logic d) async {
+      d.inject(1);
+      await Simulator.tick();
+    }
+
+    test('after the edge a flop does not respond to', () async {
+      final clk = SimpleClockGenerator(10).clk;
+      final d = Logic()..put(0);
+      final mod = FlopPerClock([clk], [d]);
+      await mod.build();
+      unawaited(Simulator.run());
+
+      await clk.nextPosedge;
+      await clk.nextNegedge;
+      await changeAndTick(d);
+      await clk.nextPosedge;
+      expect(mod.output('q0').value, LogicValue.one);
+
+      await Simulator.endSimulation();
+    });
+
+    test('after the edge a block of several triggers does not respond to',
+        () async {
+      final clk = SimpleClockGenerator(10).clk;
+      final d = Logic()..put(0);
+      final mod = FlopPerClock([clk], [d], reset: Logic()..put(0));
+      await mod.build();
+      unawaited(Simulator.run());
+
+      await clk.nextPosedge;
+      await clk.nextNegedge;
+      await changeAndTick(d);
+      await clk.nextPosedge;
+      expect(mod.output('q0').value, LogicValue.one);
+
+      await Simulator.endSimulation();
+    });
+
+    test('after the edge of the clock of another flop', () async {
+      final clk = SimpleClockGenerator(10).clk;
+      final laterClk = Logic()..put(0);
+      final d = Logic()..put(0);
+      final mod = FlopPerClock([clk, laterClk], [Const(0), d]);
+      await mod.build();
+      Simulator.registerAction(17, () => laterClk.put(1));
+      unawaited(Simulator.run());
+
+      await clk.nextPosedge;
+      await clk.nextPosedge;
+      expect(Simulator.time, 15);
+      await changeAndTick(d);
+      await laterClk.nextPosedge;
+      expect(mod.output('q1').value, LogicValue.one);
+
+      await Simulator.endSimulation();
+    });
+
+    test('after the clock of another flop becomes valid', () async {
+      final unknownClk = Logic();
+      final laterClk = Logic()..put(0);
+      final d = Logic()..put(0);
+      final mod = FlopPerClock([unknownClk, laterClk], [Const(0), d]);
+      await mod.build();
+      Simulator.registerAction(12, () => unknownClk.put(0));
+      Simulator.registerAction(17, () => laterClk.put(1));
+      unawaited(Simulator.run());
+
+      await unknownClk.nextChanged;
+      expect(Simulator.time, 12);
+      await changeAndTick(d);
+      await laterClk.nextPosedge;
+      expect(mod.output('q1').value, LogicValue.one);
+
+      await Simulator.endSimulation();
+    });
   });
 }

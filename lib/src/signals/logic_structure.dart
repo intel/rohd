@@ -754,6 +754,9 @@ class LogicStructure implements Logic {
   // LogicStructure delegates wire storage to its element signals.
   // coverage:ignore-start
   @override
+  SimulationWire? get simulationWire => null;
+
+  @override
   set _wire(_Wire wire) {
     throw UnsupportedError('Delegated to elements');
   }
@@ -797,6 +800,20 @@ class LogicStructure implements Logic {
     throw UnsupportedError('Delegated to elements');
   }
   // coverage:ignore-end
+
+  @override
+  void _assertNotBuilt(String Function() describe) {
+    throw UnsupportedError('Delegated to elements');
+  }
+
+  @override
+  bool get _drivesBuiltModule =>
+      throw UnsupportedError('Delegated to elements');
+
+  @override
+  bool _drivesBuiltOn(_Wire wire) {
+    throw UnsupportedError('Delegated to elements');
+  }
 
   @override
   LogicType selectFrom<LogicType extends Logic>(

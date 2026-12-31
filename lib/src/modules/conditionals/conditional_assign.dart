@@ -9,8 +9,11 @@
 
 import 'package:meta/meta.dart';
 import 'package:rohd/rohd.dart';
+import 'package:rohd/src/collections/epoch_set.dart';
 import 'package:rohd/src/modules/conditionals/conditional.dart';
+import 'package:rohd/src/modules/conditionals/execution_plan.dart';
 import 'package:rohd/src/modules/conditionals/ssa.dart';
+import 'package:rohd/src/signals/signals.dart' show SimulationWire;
 
 /// An assignment that only happens under certain conditions.
 ///
@@ -79,6 +82,28 @@ class ConditionalAssign extends Conditional {
   @internal
   void resetDriverReaders() => _driverReader = null;
 
+  /// The wire of [_receiverOutput], once the block this is in has been built,
+  /// so that assigning does not go through the port each time.
+  SimulationWire? _receiverWire;
+
+  @override
+  @internal
+  void bindSimulation() {
+    super.bindSimulation();
+    _receiverWire = _receiverOutput.simulationWire;
+  }
+
+  @override
+  @internal
+  void compileInto(ExecutionPlanBuilder builder) {
+    final receiverWire = _receiverWire;
+    if (runtimeType != ConditionalAssign || receiverWire == null) {
+      super.compileInto(builder);
+      return;
+    }
+    builder.assign(this, driver, driverReader(driver), receiverWire);
+  }
+
   @override
   @protected
   void execute(Set<Logic>? drivenSignals,
@@ -90,16 +115,43 @@ class ConditionalAssign extends Conditional {
     final currentValue = (_driverReader ??= driverReader(driver)).value;
 
     try {
-      _receiverOutput.put(currentValue);
+      final receiverWire = _receiverWire;
+      if (receiverWire != null) {
+        receiverWire.drive(currentValue);
+      } else {
+        _receiverOutput.put(currentValue);
+      }
     } on WriteAfterReadException catch (e) {
-      throw e.cloneWithAddedPath('  at $this  [$hierarchyString]');
+      throw withPath(e);
     }
 
-    if (drivenSignals != null &&
-        (!drivenSignals.contains(receiver) || receiver.value.isValid)) {
+    final drivenEntry = _drivenEntry;
+    if (drivenEntry != null && identical(drivenEntry.set, drivenSignals)) {
+      // adding again changes nothing, so there is no need to check first
+      drivenEntry.add();
+    } else if (drivenSignals is EpochSet<Logic>) {
+      (_drivenEntry = drivenSignals.entryFor(receiver)).add();
+    } else if (drivenSignals != null) {
+      noteDriven(drivenSignals);
+    }
+  }
+
+  /// Adds [receiver] to [drivenSignals], for a set which is not an [EpochSet].
+  @internal
+  void noteDriven(Set<Logic> drivenSignals) {
+    if (!drivenSignals.contains(receiver) || receiver.value.isValid) {
       drivenSignals.add(receiver);
     }
   }
+
+  /// [exception], thrown while assigning, with this added to its path.
+  @internal
+  WriteAfterReadException withPath(WriteAfterReadException exception) =>
+      exception.cloneWithAddedPath('  at $this  [$hierarchyString]');
+
+  /// The entry for [receiver] in the set of driven signals that this was last
+  /// executed with, to save on lookups.
+  EpochSetEntry<Logic>? _drivenEntry;
 
   @override
   String verilogContents(int indent, Map<String, String> inputsNameMap,
