@@ -103,7 +103,11 @@ for argument in "$@"; do
     packages+=("$argument")
   fi
 done
-set -- "${packages[@]}"
+if (( ${#packages[@]} == 0)); then
+  set --
+else
+  set -- "${packages[@]}"
+fi
 if [[ $# -eq 0 ]]; then
   set -- rohd rohd_hierarchy rohd_waveform rohd_devtools_widgets rohd_source_navigator rohd_live_debugger
 fi

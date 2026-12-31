@@ -1,5 +1,7 @@
 ## Unreleased
 
+## 0.7.8
+
 - Add `tool/gh_actions/install_icsc.sh`, which builds and installs the Intel Compiler for SystemC into `ICSC_HOME` (default `~/sc_tools`). The ICSC tests are now skipped unless `ICSC_HOME` names an installed compiler, rather than failing when it names a missing one; set `ROHD_REQUIRE_ICSC=1` to require it.
 - Generated SystemC evaluates combinational logic in levelized `SC_METHOD`s: logic connected through the signals it writes and reads shares a method, which evaluates it once in dependency order into C++ locals and writes each signal at its end; generated intermediate signals read nowhere else stay locals. An array whose elements one `SC_CTHREAD` writes is held, as in SystemVerilog, in one packed register updated a part per element, instead of separate element signals assembled by another method. Simulation is up to 7 times faster than with grouped methods on the benchmark designs.
 - Fixed generated SystemC writing a signal from two methods when it combines a local partial assignment with a child's one-bit output, which SystemC rejects with error E115.

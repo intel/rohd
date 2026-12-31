@@ -1,9 +1,10 @@
-# Keep workspace membership in the checkout, not the published package.
-# Keep Dart-only dependencies local with the installed Flutter SDK.
-workspace: [packages/rohd_hierarchy]
-# Restore these members when Flutter >=3.44.0 is available:
-#   - packages/rohd_waveform
-#   - packages/rohd_devtools_widgets
-#   - packages/rohd_source_navigator
-#   - packages/rohd_live_debugger
-#   - rohd_devtools_extension
+{
+  "workspace": [
+    "packages/rohd_hierarchy",
+    "packages/rohd_waveform",
+    "packages/rohd_devtools_widgets",
+    "packages/rohd_source_navigator",
+    "packages/rohd_live_debugger",
+    "rohd_devtools_extension"
+  ]
+}

@@ -62,7 +62,9 @@ printf '%s\n' \
   'esac' > "$FIXTURE/bin/dart"
 chmod +x "$FIXTURE/bin/dart"
 ln -s dart "$FIXTURE/bin/flutter"
-ln -s /bin/true "$FIXTURE/bin/pana"
+printf '#!/bin/bash\nexit 0\n' > "$FIXTURE/bin/fake-pana"
+chmod +x "$FIXTURE/bin/fake-pana"
+ln -s fake-pana "$FIXTURE/bin/pana"
 
 cp "$REPO_ROOT/tool/release/prepare_release.sh" \
   "$REPO_ROOT/tool/release/check_release.sh" \
@@ -199,7 +201,7 @@ rm "$FIXTURE/bin/pana"
 run_case 2 'Pana is required' --run-pana rohd_source_navigator
 assert_unchanged
 [[ ! -s "$STAGE_LOG" ]]
-ln -s /bin/true "$FIXTURE/bin/pana"
+ln -s fake-pana "$FIXTURE/bin/pana"
 
 git -C "$UPSTREAM" commit --quiet --allow-empty -m 'Fixture main advances'
 readonly MAIN_COMMIT="$(git -C "$UPSTREAM" rev-parse main)"
@@ -234,7 +236,7 @@ expected_log="$(
   for package in rohd_hierarchy rohd_waveform rohd_devtools_widgets rohd_source_navigator rohd_live_debugger; do
     expected_checks "$package"
   done
-  printf 'dart|%s|pub publish --dry-run\n' "$RELEASE"
+  printf 'flutter|%s|pub publish --dry-run\n' "$RELEASE"
   printf 'dart|%s|pub publish --dry-run\n' "$RELEASE/packages/rohd_hierarchy"
   printf 'dart|%s|pub publish --dry-run\n' "$RELEASE/packages/rohd_waveform"
   printf 'flutter|%s|pub publish --dry-run\n' "$RELEASE/packages/rohd_devtools_widgets"
@@ -260,7 +262,7 @@ expected_log="$(
   for package in rohd_hierarchy rohd_waveform rohd_devtools_widgets rohd_source_navigator rohd_live_debugger; do
     expected_checks "$package" true
   done
-  printf 'dart|%s|pub publish --dry-run\n' "$RELEASE"
+  printf 'flutter|%s|pub publish --dry-run\n' "$RELEASE"
   printf 'dart|%s|pub publish --dry-run\n' "$RELEASE/packages/rohd_hierarchy"
   printf 'dart|%s|pub publish --dry-run\n' "$RELEASE/packages/rohd_waveform"
   printf 'flutter|%s|pub publish --dry-run\n' "$RELEASE/packages/rohd_devtools_widgets"
@@ -272,10 +274,10 @@ expected_log="$(
 grep -Fq 'Pana score gates were not run.' "$FIXTURE/output"
 
 run_case 0 'VSIX build check passed' rohd
-[[ "$(cat "$SDK_LOG")" == "dart|$RELEASE|pub publish --dry-run" ]]
+[[ "$(cat "$SDK_LOG")" == "flutter|$RELEASE|pub publish --dry-run" ]]
 [[ "$(cat "$STAGE_LOG")" == $'checks-skip-tests\nvsix\ndry-run' ]]
 run_case 0 'VSIX build check passed' --run-tests rohd
-[[ "$(cat "$SDK_LOG")" == "dart|$RELEASE|pub publish --dry-run" ]]
+[[ "$(cat "$SDK_LOG")" == "flutter|$RELEASE|pub publish --dry-run" ]]
 [[ "$(cat "$STAGE_LOG")" == $'checks\nvsix\ndry-run' ]]
 
 run_case 0 "DevTools source commit (upstream main): $MAIN_COMMIT" rohd_live_debugger
@@ -367,15 +369,15 @@ for package in rohd_hierarchy rohd_waveform rohd_devtools_widgets rohd_source_na
   ! grep -Fq '|test' "$SDK_LOG"
   for check_command in 'pub get' 'format --output=none --set-exit-if-changed .' 'analyze --fatal-infos' test pana; do
     export FAIL_COMMAND="$check_command"
-    check_arguments=()
+    check_argument=''
     include_tests=false
     if [[ "$check_command" == test ]]; then
-      check_arguments+=(--run-tests)
+      check_argument=--run-tests
       include_tests=true
     elif [[ "$check_command" == pana ]]; then
-      check_arguments+=(--run-pana)
+      check_argument=--run-pana
     fi
-    run_case 71 "Simulated check failure: $check_command" "${check_arguments[@]}" "$package" rohd_hierarchy rohd_waveform
+    run_case 71 "Simulated check failure: $check_command" ${check_argument:+"$check_argument"} "$package" rohd_hierarchy rohd_waveform
     [[ ! -s "$STAGE_LOG" ]]
     expected_log="$(
       while IFS= read -r expected_line; do

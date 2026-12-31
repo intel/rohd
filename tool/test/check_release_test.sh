@@ -45,7 +45,7 @@ printf '%s\n' \
   'fi' \
   'if [[ "${PWD##*/}" == rohd_live_debugger ]]; then' \
   '  [[ "$PWD" == "$TEST_DEBUGGER_DIR" && -f extension/devtools/build/index.html && -f extension/devtools/config.yaml ]] || exit 96' \
-  '  grep -q "^resolution: workspace$" pubspec.yaml || exit 95' \
+  '  ! grep -Fxq "resolution: workspace" pubspec.yaml || exit 95' \
   'fi' \
   'printf "%s|%s|%s\n" "${0##*/}" "$PWD" "$*" >> "$SDK_LOG"' \
   '[[ "$#" -eq 3 && "$1" == pub && "$2" == publish && "$3" == --dry-run ]] || exit 99' \
@@ -108,7 +108,7 @@ run_case 0 "$HELPER" --validate-only rohd rohd_devtools_widgets rohd_source_navi
 cd "$FIXTURE"
 run_case 0 "$HELPER" rohd rohd_hierarchy rohd_waveform rohd_devtools_widgets rohd_source_navigator rohd_live_debugger
 [[ "$(wc -l < "$SDK_LOG")" -eq 6 ]]
-grep -Fx "dart|$FIXTURE/repo|pub publish --dry-run" "$SDK_LOG"
+grep -Fx "flutter|$FIXTURE/repo|pub publish --dry-run" "$SDK_LOG"
 grep -Fx "dart|$FIXTURE/repo/packages/rohd_hierarchy|pub publish --dry-run" "$SDK_LOG"
 grep -Fx "dart|$FIXTURE/repo/packages/rohd_waveform|pub publish --dry-run" "$SDK_LOG"
 grep -Fx "flutter|$FIXTURE/repo/packages/rohd_devtools_widgets|pub publish --dry-run" "$SDK_LOG"
@@ -176,6 +176,8 @@ rm "$FIXTURE/repo/packages/rohd_source_navigator/pubspec.yaml"
 run_case 2 "$HELPER" rohd_hierarchy rohd_source_navigator
 [[ ! -s "$SDK_LOG" ]]
 rm "$FIXTURE/bin/flutter"
+run_case 0 "$HELPER" rohd
+grep -Fx "dart|$FIXTURE/repo|pub publish --dry-run" "$SDK_LOG"
 run_case 2 "$HELPER" rohd_hierarchy rohd_devtools_widgets
 [[ ! -s "$SDK_LOG" ]]
 

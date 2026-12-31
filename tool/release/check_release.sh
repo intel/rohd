@@ -13,6 +13,7 @@
 # rohd_devtools_widgets, rohd_source_navigator, and rohd_live_debugger. Each selected package
 # uses its existing pubspec.yaml version; manifests and changelogs are not edited.
 # Dart is required for Dart packages; Flutter is required for widgets.
+# ROHD uses Flutter when available so Flutter workspace members can resolve.
 #
 # Examples:
 #   tool/release/check_release.sh
@@ -75,6 +76,9 @@ for package in "$@"; do
     rohd)
       directory="$REPO_ROOT"
       sdk=dart
+      if command -v flutter >/dev/null; then
+        sdk=flutter
+      fi
       ;;
     rohd_hierarchy|rohd_waveform|rohd_source_navigator|rohd_live_debugger)
       directory="$REPO_ROOT/packages/$package"
@@ -135,12 +139,31 @@ restore_ignore() {
     ignore_active=false
   fi
 }
+live_manifest_active=false
+restore_live_manifest() {
+  if [[ "$live_manifest_active" == true ]]; then
+    if ! cmp -s "$directory/pubspec.yaml" "$LOCK_DIR/without-live-workspace"; then
+      echo "Live debugger pubspec.yaml changed during the check; not overwriting it." >&2
+      echo "Restore resolution: workspace manually; the original is saved at $LOCK_DIR/live-pubspec-original." >&2
+      return 1
+    fi
+    cp -p "$LOCK_DIR/live-pubspec-original" "$LOCK_DIR/live-pubspec-replacement" || return 1
+    mv "$LOCK_DIR/live-pubspec-replacement" "$directory/pubspec.yaml" || return 1
+    live_manifest_active=false
+  fi
+}
 cleanup() {
+  if ! restore_live_manifest; then
+    echo "Release check could not restore live debugger pubspec.yaml; retain $LOCK_DIR for recovery." >&2
+    return 1
+  fi
   if ! restore_ignore; then
     echo "Release check could not restore .pubignore; retain $LOCK_DIR for recovery." >&2
     return 1
   fi
-  rm -f "$LOCK_DIR/original" "$LOCK_DIR/without-packages" "$LOCK_DIR/replacement"
+  rm -f "$LOCK_DIR/original" "$LOCK_DIR/without-packages" "$LOCK_DIR/replacement" \
+    "$LOCK_DIR/live-pubspec-original" "$LOCK_DIR/without-live-workspace" \
+    "$LOCK_DIR/live-pubspec-replacement"
   rmdir "$LOCK_DIR"
 }
 trap 'cleanup || exit 1' EXIT
@@ -176,10 +199,23 @@ for index in "${!packages[@]}"; do
     ignore_active=true
     mv "$LOCK_DIR/replacement" "$IGNORE_FILE"
   fi
+  if [[ "$package" == rohd_live_debugger ]] &&
+      grep -Fxq 'resolution: workspace' "$directory/pubspec.yaml"; then
+    cp -p "$directory/pubspec.yaml" "$LOCK_DIR/live-pubspec-original"
+    cp -p "$directory/pubspec.yaml" "$LOCK_DIR/without-live-workspace"
+    sed '/^resolution: workspace$/d' "$directory/pubspec.yaml" > "$LOCK_DIR/without-live-workspace"
+    cp -p "$LOCK_DIR/without-live-workspace" "$LOCK_DIR/live-pubspec-replacement"
+    live_manifest_active=true
+    mv "$LOCK_DIR/live-pubspec-replacement" "$directory/pubspec.yaml"
+  fi
   echo "Directory: $directory"
   echo "Command: $sdk pub publish --dry-run"
   status=0
   (cd "$directory" && "$sdk" pub publish --dry-run </dev/null) || status=$?
+  if ! restore_live_manifest; then
+    failed=1
+    break
+  fi
   if ! restore_ignore; then
     failed=1
     break
