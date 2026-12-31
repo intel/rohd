@@ -74,7 +74,11 @@ the constructor.</p>
 <p>All logic within this <a href="../../rohd/Module-class.html">Module</a> <em>must</em> be defined <em>before</em> the call to
 <code>super.build()</code>.  When overriding this method, you should call
 <code>super.build()</code> as the last thing that you do, and you must always call
-it.</p>
+it.  Once built, the design of this <a href="../../rohd/Module-class.html">Module</a> is fixed: adding a port to
+it, or connecting a new driver to a signal within it, throws a
+<a href="../../rohd/ModuleAlreadyBuiltException-class.html">ModuleAlreadyBuiltException</a>.  Logic defined afterwards may still read
+its signals, and may drive the signals outside of it which were passed to
+it for its inputs.</p>
 <p>This method traverses connectivity inwards from this <a href="../../rohd/Module-class.html">Module</a>'s <a href="../../rohd/Module/inputs.html">inputs</a>
 and <a href="../../rohd/Module/outputs.html">outputs</a> to determine which <a href="../../rohd/Module-class.html">Module</a>s are contained within it.
 During this process, it will set a variety of additional information
@@ -95,6 +99,11 @@ Future&lt;void&gt; build() async {
   if (hasBuilt) {
     throw Exception(
         &#39;This Module has already been built, and can only be built once.&#39;);
+  }
+
+  if (parent == null) {
+    &#47;&#47; nothing is left to hold from a design which failed to build
+    SimulationKernel.forgetPending();
   }
 
   &#47;&#47; construct the list of modules within this module
@@ -118,9 +127,13 @@ Future&lt;void&gt; build() async {
   _checkValidHierarchy(visited: {});
 
   _hasBuilt = true;
+  _isAnyDesignLocked = true;
+
+  bindSimulation();
 
   if (parent == null) {
     Combinational.deferWithin(this);
+    SimulationKernel.absorb(this);
   }
 
   ModuleServices.instance.rootModule = this;

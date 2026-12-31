@@ -77,16 +77,13 @@ change.</p>
 <section class="summary source-code" id="source">
   <h2><span>Implementation</span></h2>
   <pre class="language-dart"><code class="language-dart">Combinational(super._conditionals, {super.name = &#39;combinational&#39;}) {
-  _execute(); &#47;&#47; for initial values
+  &#47;&#47; One listener per input both re-executes this when the input changes and
+  &#47;&#47; guards it against changing after it is read.
   for (final driver in assignedDriverToInputMap.keys) {
-    driver.glitch.listen((args) {
-      if (_isDeferred) {
-        _scheduleExecution();
-      } else {
-        _execute();
-      }
-    });
+    driver.glitch.subscribe(
+        _listeners[driver] = _CombinationalInput(this, reexecutes: true));
   }
+  _execute(); &#47;&#47; for initial values
 }</code></pre>
 </section>
 

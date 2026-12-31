@@ -83,6 +83,7 @@ the same way.</p>
   _resolveDriver(other);
 
   _assertConnectable(other);
+  _assertNotBuilt(() =&gt; &#39;connecting $this to be driven by $other&#39;);
 
   _connect(other);
 

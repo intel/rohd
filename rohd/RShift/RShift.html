@@ -72,7 +72,7 @@
   <h2><span>Implementation</span></h2>
   <pre class="language-dart"><code class="language-dart">RShift(Logic in_, dynamic shiftAmount, {super.name = &#39;rshift&#39;})
     : &#47;&#47; Note: &gt;&gt;&gt; vs &gt;&gt; is backwards for SystemVerilog and Dart
-      super((a, shamt) =&gt; a &gt;&gt;&gt; shamt, &#39;&gt;&gt;&#39;, in_, shiftAmount);</code></pre>
+      super(_shiftRight, &#39;&gt;&gt;&#39;, in_, shiftAmount);</code></pre>
 </section>
 
 

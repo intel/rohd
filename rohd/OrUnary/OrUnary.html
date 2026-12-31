@@ -67,7 +67,7 @@
     
 <section class="summary source-code" id="source">
   <h2><span>Implementation</span></h2>
-  <pre class="language-dart"><code class="language-dart">OrUnary(Logic in_, {super.name = &#39;uor&#39;}) : super((a) =&gt; a.or(), &#39;|&#39;, in_);</code></pre>
+  <pre class="language-dart"><code class="language-dart">OrUnary(Logic in_, {super.name = &#39;uor&#39;}) : super(_orReduce, &#39;|&#39;, in_);</code></pre>
 </section>
 
 

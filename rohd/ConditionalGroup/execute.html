@@ -88,8 +88,9 @@ that signals are not "written after read", for example.</p>
   <pre class="language-dart"><code class="language-dart">@override
 @protected
 void execute(Set&lt;Logic&gt;? drivenSignals, void Function(Logic toGuard)? guard) {
-  for (final conditional in conditionals) {
-    conditional.execute(drivenSignals, guard);
+  final toExecute = conditionals;
+  for (var i = 0; i &lt; toExecute.length; i++) {
+    toExecute[i].execute(drivenSignals, guard);
   }
 }</code></pre>
 </section>

@@ -67,7 +67,7 @@
     
 <section class="summary source-code" id="source">
   <h2><span>Implementation</span></h2>
-  <pre class="language-dart"><code class="language-dart">AndUnary(Logic in_, {super.name = &#39;uand&#39;}) : super((a) =&gt; a.and(), &#39;&amp;&#39;, in_);</code></pre>
+  <pre class="language-dart"><code class="language-dart">AndUnary(Logic in_, {super.name = &#39;uand&#39;}) : super(_andReduce, &#39;&amp;&#39;, in_);</code></pre>
 </section>
 
 

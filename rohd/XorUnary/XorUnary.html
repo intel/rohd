@@ -67,7 +67,7 @@
     
 <section class="summary source-code" id="source">
   <h2><span>Implementation</span></h2>
-  <pre class="language-dart"><code class="language-dart">XorUnary(Logic in_, {super.name = &#39;uxor&#39;}) : super((a) =&gt; a.xor(), &#39;^&#39;, in_);</code></pre>
+  <pre class="language-dart"><code class="language-dart">XorUnary(Logic in_, {super.name = &#39;uxor&#39;}) : super(_xorReduce, &#39;^&#39;, in_);</code></pre>
 </section>
 
 

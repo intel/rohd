@@ -120,7 +120,7 @@
     var offset = 0;
     for (final concatInput in _concatInputs) {
       final inputOffset = offset;
-      concatInput.glitch.listen((args) {
+      evaluateOnChange(concatInput, (args) {
         &#47;&#47; only this input&#39;s bits of the output change
         _value = _value.withSet(inputOffset, args.newValue);
         out.put(_value);

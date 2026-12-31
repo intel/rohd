@@ -96,14 +96,24 @@ void execute(Set&lt;Logic&gt;? drivenSignals,
   final currentValue = (_driverReader ??= driverReader(driver)).value;
 
   try {
-    _receiverOutput.put(currentValue);
+    final receiverWire = _receiverWire;
+    if (receiverWire != null) {
+      receiverWire.drive(currentValue);
+    } else {
+      _receiverOutput.put(currentValue);
+    }
   } on WriteAfterReadException catch (e) {
-    throw e.cloneWithAddedPath(&#39;  at $this  [$hierarchyString]&#39;);
+    throw withPath(e);
   }
 
-  if (drivenSignals != null &amp;&amp;
-      (!drivenSignals.contains(receiver) || receiver.value.isValid)) {
-    drivenSignals.add(receiver);
+  final drivenEntry = _drivenEntry;
+  if (drivenEntry != null &amp;&amp; identical(drivenEntry.set, drivenSignals)) {
+    &#47;&#47; adding again changes nothing, so there is no need to check first
+    drivenEntry.add();
+  } else if (drivenSignals is EpochSet&lt;Logic&gt;) {
+    (_drivenEntry = drivenSignals.entryFor(receiver)).add();
+  } else if (drivenSignals != null) {
+    noteDriven(drivenSignals);
   }
 }</code></pre>
 </section>

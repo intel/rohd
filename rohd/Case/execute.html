@@ -90,8 +90,8 @@ that signals are not "written after read", for example.</p>
 void execute(Set&lt;Logic&gt;? drivenSignals, [void Function(Logic)? guard]) {
   if (guard != null) {
     guard(expression);
-    for (final item in items) {
-      guard(item.value);
+    for (var i = 0; i &lt; items.length; i++) {
+      guard(items[i].value);
     }
   }
 
@@ -118,8 +118,9 @@ void execute(Set&lt;Logic&gt;? drivenSignals, [void Function(Logic)? guard]) {
 
     &#47;&#47; match on the first matching item
     if (isMatch(itemValue, expressionValue)) {
-      for (final conditional in item.then) {
-        conditional.execute(drivenSignals, guard);
+      final then = item.then;
+      for (var j = 0; j &lt; then.length; j++) {
+        then[j].execute(drivenSignals, guard);
       }
 
       if (foundMatch != null &amp;&amp; conditionalType == ConditionalType.unique) {
@@ -136,9 +137,10 @@ void execute(Set&lt;Logic&gt;? drivenSignals, [void Function(Logic)? guard]) {
   }
 
   &#47;&#47; no items matched
+  final defaultItem = this.defaultItem;
   if (foundMatch == null &amp;&amp; defaultItem != null) {
-    for (final conditional in defaultItem!) {
-      conditional.execute(drivenSignals, guard);
+    for (var i = 0; i &lt; defaultItem.length; i++) {
+      defaultItem[i].execute(drivenSignals, guard);
     }
   } else if (foundMatch == null &amp;&amp;
       (conditionalType == ConditionalType.unique ||
